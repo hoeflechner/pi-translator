@@ -1,5 +1,5 @@
 STATE: running
-HEARTBEAT: 2026-12-11T17:05Z — Phase B: timeoutMs + aborted proven on the wire (aborted found and fixed a real defect); wrong-language and quote-rule checks next.
+HEARTBEAT: 2026-12-11T17:30Z — Phase B complete (4/4 wire checks, 2 real defects fixed); Phase C soak batch 1 running (soak/2026-12-11T172926Z, 100 prompts/arm).
 
 # HANDOFF-RESULT — pi-translator / translator-hardening soak (worker: siemens, 2026-12-11)
 
@@ -42,10 +42,34 @@ HEARTBEAT: 2026-12-11T17:05Z — Phase B: timeoutMs + aborted proven on the wire
   (pi keeps its own partial worker text in the transcript — that is pi's abort behaviour,
   the extension no longer touches it). Unit test added (pre-aborted signal → no model
   call at all); form suite 14 → 15, all pass.
-- **wrong-language** — pending
-- **quote rule** — pending
+- **quote rule — ENFORCED, with three over-strict-reject fixes.** Baseline (before masking,
+  60 deliveries across both arms): **2 real mangles** — qwen changed a quoted log line's date
+  `2026-12-11`→`2026-02-11` and prefixed `> `; gemma mangled a quoted utterance
+  `„Zuerst …“`→`„Zuerz …“` — both delivered silently despite the prompt rule. Fix: extend
+  `maskProtected` to mask blockquote lines, `YYYY-MM-DD HH:MM` log lines and `„…“` utterances
+  (`bda25ec`). **After: mangled=0 on both arms** (`scripts/quote-check.mjs`). The first after-
+  run then rejected **20/30 correct gemma deliveries**: with the case QUESTION re-quoting the
+  line, gemma retyped it from the question instead of reusing `⟦n⟧`, and a placeholder-count-
+  only check called that a loss. Three fixes: accept a byte-identical retype (`a9a5c49`),
+  ignore markdown wrappers on a retype (`279868d`), accept normalized quote glyphs (`2a4b9b1`,
+  gemma's `…öffnen.“` vs span `…öffnen."`). Final quote batch: **qwen 27/30 kept / 0 mangled /
+  3 length-rejects (verbose expansions over the 1.6×+800 ceiling — fail-closed, original
+  delivered); gemma 29/30 / 0 / 1.**
+- **wrong-language guard — MEASURED on the wire, caught a settings-path defect.** With
+  `"pi-translator": {"target": "English"}` in project settings and German questions: **before
+  the fix, 5/5 answers shipped fully German** — `ensureSettings` nulled `forced` whenever the
+  forced name equalled the working language ("a paid echo of the draft"), but the draft follows
+  the QUESTION, and the formulate call runs regardless (owner policy), so the shortcut saved
+  nothing and discarded only the forced-mode guards; the `/translator English` command path
+  never nulled and worked. Fix `5d4d2ce`. **After (qwen n=5): claim=English 5/5, but 3/5
+  bodies shipped German under the false claim** — `wrongLanguage` compares only the model's
+  own header claim, so a lying claim passes. **gemma n=5: 2 correct `reject:wrong-language`
+  rows (near-verbatim German draft refused, original delivered), 1 honest placeholder reject,
+  2 clean English.** The claim-vs-body hole is a design decision (the guard deliberately
+  refuses word-table guessing — docs comment at the function); filed under "Open for owner", **not
+  changed here**.
 
-### Phase C — pending
+### Phase C — soak batch 1 running
 
 ## Commits
 - `9eb00d0` readRevision follows gitdir:/commondir — proves: form suite 13→14 green in a worktree (rev was null before).
@@ -53,6 +77,12 @@ HEARTBEAT: 2026-12-11T17:05Z — Phase B: timeoutMs + aborted proven on the wire
 - `5667204` sim mirrors the extension's reasoning probe — proves: qwen sim run ALL PASS with printed probe recoveries after the measured 400.
 - `0ca2126` ab-proxy PT_STALL_MS accept-then-stall mode — proves: translate-direction call died at ms=25003 verdict:error reason:timeout, proxy saw client-abandoned at 25000 ms, turn still delivered.
 - `f5e94d4` refuse calls on an already-aborted ctx.signal — proves: before 5/5 aborted turns shipped translations (1628–5564 ms); after 5/5 rows error/aborted at 0–1 ms; form suite 15/15.
+- `bda25ec` mask quoted material — proves: 2/60 delivered mangles before (date change, `Zuerz`), 0 after on both arms.
+- `a9a5c49` unmask accepts a byte-identical retype — proves: 20/30 correct gemma deliveries had been rejected for retyped-from-question spans.
+- `279868d` retype acceptance ignores markdown wrappers — proves: gemma's 9/30 remaining rejects were correct content typed bare (no backticks/`> `).
+- `c6fb026` accept normalized quote glyphs on a retype — proves: gemma's `…öffnen.“` (content byte-identical, closing glyph corrected) was rejected; final batch gemma 29/30 kept, 0 mangled.
+- `e27edcb` log rejected_raw on placeholder rejects — proves: the glyph defect above was only findable from the raw rejected answer.
+- `5d4d2ce` settings target no longer self-cancels when forced == working — proves: before 5/5 German under `"target": "English"`; after, qwen claim=English 5/5 (2/5 clean bodies), gemma 2 correct wrong-language rejects.
 
 ## Recommendation
 (pending)
@@ -65,6 +95,13 @@ HEARTBEAT: 2026-12-11T17:05Z — Phase B: timeoutMs + aborted proven on the wire
   "expect 13 passed" referred to the pre-existing 13, all of which now pass.
 - The sim's CONTROL case ([3], leaked `reasoning: high`) is now also probe-recovered on
   qwen; the printed probe line makes this visible rather than silently passing.
+
+## Open for owner (measured, deliberately not changed)
+- **wrongLanguage trusts the model's claim.** qwen under forced English claimed `English` in
+  5/5 headers while 3/5 bodies were German; the guard passes because claim==target. Any
+  claim-vs-body check needs either a word table (explicitly refused in the guard's comment)
+  or a per-language diacritic inventory that must also skip quoted/correct verbatim material
+  (the prompt itself asks the model to keep originals in quotes). Your call.
 
 ## Not done
 (none yet)

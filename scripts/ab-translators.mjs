@@ -17,14 +17,16 @@
 // PT_NO_TOOLS=0: an endpoint that rejects an empty `tools` array 400s the turn and
 // the extension never sees an answer to translate.
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, writeFileSync, mkdirSync, appendFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 const [ext, outDir, casesFile, ...arms] = process.argv.slice(2);
 if (!ext || !outDir || !casesFile || !arms.length) {
 	console.log("usage: node scripts/ab-translators.mjs <ext.ts> <outDir> <cases.json> <arm>=<provider/modelId> ...");
 	process.exit(2);
 }
+// resolve(): the child runs with cwd=outDir, so a relative log path landed in
+// outDir/outDir/<arm>.jsonl and the arm looked like it had translated nothing.
 const cases = JSON.parse(readFileSync(casesFile, "utf-8"));
 const repeats = Number(process.env.PT_REPEATS ?? 1);
 const caseWaitS = Number(process.env.PT_CASE_TIMEOUT_S ?? 120);
@@ -32,7 +34,7 @@ const bin = process.env.PT_BIN ?? "pi";
 mkdirSync(outDir, { recursive: true });
 
 async function runArm(name, model) {
-	const log = join(outDir, `${name}.jsonl`);
+	const log = resolve(outDir, `${name}.jsonl`);
 	const child = spawn(
 		bin,
 		[
@@ -40,13 +42,16 @@ async function runArm(name, model) {
 			...(process.env.PT_NO_TOOLS === "0" ? [] : ["--no-tools"]),
 			"--no-mcp", "--no-session", "--no-extensions",
 			...(process.env.PI_EXTRA_JSON ? JSON.parse(process.env.PI_EXTRA_JSON) : []),
-			"-e", ext,
+			"-e", resolve(ext), // absolute: the child must not resolve it against its own cwd
 		],
 		{
-			shell: true, stdio: ["pipe", "pipe", "ignore"], cwd: outDir,
+			shell: true, stdio: ["pipe", "pipe", "ignore"], cwd: process.cwd(),
 			env: { ...process.env, PI_TRANSLATOR_MODEL: model, PI_TRANSLATOR_LOG: log, PI_TRANSLATOR_DEBUG: "1" },
 		},
 	);
+	// An arm that produces no rows is the question people ask an hour later; pi's
+	// stderr on the child's own file answers it without reproducing the run.
+	child.stderr.on("data", (b) => appendFileSync(join(outDir, `${name}.err.txt`), b));
 	const send = (o) => child.stdin.write(JSON.stringify(o) + "\n");
 	let agentSettled = 0;
 	child.stdout.on("data", (b) => {

@@ -181,10 +181,14 @@ export function maskProtected(text: string): { masked: string; spans: string[] }
 	return { masked, spans };
 }
 
-/** Unmask + completeness check: every placeholder must appear exactly once.
- *  `missing`/`dups` name the offenders so the caller can tell the model what it
- *  broke — a retry with the same bytes reproduces the same mistake, a retry with
- *  the diagnosis is a different request (owner, 2026-10-24). */
+/** Unmask + completeness check: every placeholder must appear exactly once —
+ *  or the span's own bytes must, byte-identical, wherever the model chose to put
+ *  them (measured 2026-12-11: a question that re-quotes the line makes the model
+ *  retype it from the QUESTION and drop ⟦0⟧ — refusing that would reject correct
+ *  output; a corrupted retype stays a reject, which is the point). `missing`/`dups`
+ *  name the offenders so the caller can tell the model what it broke — a retry with
+ *  the same bytes reproduces the same mistake, a retry with the diagnosis is a
+ *  different request (owner, 2026-10-24). */
 export function unmaskProtected(text: string, spans: string[]): { ok: boolean; text: string; missing: number[]; dups: number[] } {
 	const seen = new Array<number>(spans.length).fill(0);
 	const out = text.replace(/⟦(\d+)⟧/g, (whole, idx) => {
@@ -193,8 +197,9 @@ export function unmaskProtected(text: string, spans: string[]): { ok: boolean; t
 		seen[i]++;
 		return spans[i];
 	});
-	const ok = seen.every((n) => n === 1) && !/⟦\d+⟧/.test(out);
-	return { ok, text: ok ? out : text, missing: seen.map((n, i) => (n === 0 ? i : -1)).filter((i) => i >= 0), dups: seen.map((n, i) => (n > 1 ? i : -1)).filter((i) => i >= 0) };
+	const retyped = (i: number) => seen[i] === 0 && spans[i].length > 0 && out.includes(spans[i]);
+	const ok = seen.every((n, i) => n === 1 || retyped(i)) && !/⟦\d+⟧/.test(out);
+	return { ok, text: ok ? out : text, missing: seen.map((n, i) => (n === 0 && !retyped(i) ? i : -1)).filter((i) => i >= 0), dups: seen.map((n, i) => (n > 1 ? i : -1)).filter((i) => i >= 0) };
 }
 
 /** Spec §3 {append}: general ("*") entries verbatim, per-language labeled. */

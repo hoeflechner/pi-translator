@@ -180,6 +180,11 @@ t("quoted material — blockquote lines, log lines, „…“ utterances — is 
 	const back = unmaskProtected(masked, spans);
 	assert.ok(back.ok, "restore is complete");
 	assert.equal(back.text, src, "every quote byte-identical");
+	// a model that types the quoted bytes instead of reusing their placeholder gave
+	// the same answer — refuse only what actually differs (measured 2026-12-11: 20/30
+	// gemma rows were correct output rejected for retyped-from-question spans)
+	assert.ok(unmaskProtected(masked.replace(/⟦2⟧/, "„Zuerst die Hauptsicherung löschen, dann das Gehäuse öffnen.“"), spans).ok, "retyped bytes are the same bytes");
+	assert.equal(unmaskProtected(masked.replace(/⟦2⟧/, "„Zuerz die Hauptsicherung löschen, dann das Gehäuse öffnen.“"), spans).ok, false, "a corrupted retype stays a reject");
 });
 
 /* F2 prompt-translation template (§05) */

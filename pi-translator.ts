@@ -39,30 +39,41 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { appendFileSync, chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** Which build wrote this audit row. Deciding whether a session runs reloaded
  *  code cost hours today — every spawned or reloaded instance reads the file
  *  from disk at its own start, so "did the fix land?" was unanswerable from the
  *  log. Two reads of the installed package's own .git, no subprocess at load. */
-const REVISION: string | null = (() => {
-	const git = join(dirname(fileURLToPath(import.meta.url)), ".git");
-	try {
-		const head = readFileSync(join(git, "HEAD"), "utf8").trim();
-		const ref = /^ref: (.+)$/.exec(head);
-		if (ref) return readFileSync(join(git, ref[1]), "utf8").trim().slice(0, 7);
-		return head.slice(0, 7); // detached HEAD
-	} catch {
+export function readRevision(dir: string): string | null {
+	const read = (file: string): string | null => {
 		try {
-			const packed = readFileSync(join(git, "packed-refs"), "utf8");
-			const m = /^([0-9a-f]{40}) refs\/heads\/main$/m.exec(packed);
-			return m ? m[1].slice(0, 7) : null;
+			return readFileSync(file, "utf8").trim();
 		} catch {
-			return null; // installed without .git — no revision, still logging
+			return null;
 		}
+	};
+	let git = join(dir, ".git");
+	const pointer = read(git); // a worktree's .git is a file: "gitdir: <path>"
+	if (pointer?.startsWith("gitdir: ")) git = resolve(dir, pointer.slice("gitdir: ".length));
+	const head = read(join(git, "HEAD"));
+	if (head === null) return null;
+	if (!head.startsWith("ref: ")) return head.slice(0, 7); // detached HEAD
+	const ref = head.slice(5);
+	// a worktree keeps its own HEAD, but refs and packed-refs live in the common dir
+	const common = read(join(git, "commondir"));
+	for (const base of [git, ...(common ? [resolve(git, common)] : [])]) {
+		const sha = read(join(base, ref));
+		if (sha) return sha.slice(0, 7);
+		const packed = read(join(base, "packed-refs"));
+		const m = packed && new RegExp(`^([0-9a-f]{40}) ${ref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m").exec(packed);
+		if (m) return m[1].slice(0, 7);
 	}
-})();
+	return null; // installed without .git — no revision, still logging
+}
+
+const REVISION: string | null = readRevision(dirname(fileURLToPath(import.meta.url)));
 
 // shortcut: names for naming the working/forced language in the prompt only;
 // raw code is the fallback for anything unlisted. Not a target-language table.

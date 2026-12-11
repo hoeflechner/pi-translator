@@ -6,11 +6,12 @@
  * is stubbed. Run: node --experimental-strip-types pi-translator.form.test.ts
  */
 import assert from "node:assert/strict";
-import { readFileSync, unlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 process.env.PI_TRANSLATOR = "1"; // enable without settings files (cwd has none)
 process.env.PI_TRANSLATOR_CWD_HACK = "1"; // silence linters about ordering
-const { default: factory } = await import("./pi-translator.ts");
+const { default: factory, readRevision } = await import("./pi-translator.ts");
 
 let n = 0;
 const t = async (name: string, fn: () => Promise<void>) => {
@@ -352,6 +353,48 @@ async function main() {
 			delete process.env.PI_TRANSLATOR_LOG;
 		}
 	}, 30_000);
+
+	await t("readRevision resolves a revision in a plain checkout AND in a git worktree", async () => {
+		// Measured 2026-12-11: in a worktree .git is a file, not a directory, so the
+		// old single readFileSync threw ENOTDIR and every audit row carried rev=null —
+		// which failed the rev assertion above for every worktree run.
+		const root = mkdtempSync("/tmp/pt-rev-");
+		try {
+			const SHA = "0123456789abcdef0123456789abcdef01234567";
+			const common = join(root, "repo.git");
+			const wtGit = join(common, "worktrees", "feat");
+			mkdirSync(join(common, "refs", "heads", "feat"), { recursive: true });
+			mkdirSync(wtGit, { recursive: true });
+			writeFileSync(join(common, "HEAD"), "ref: refs/heads/main\n");
+			writeFileSync(join(wtGit, "HEAD"), "ref: refs/heads/feat/x\n"); // worktree HEAD, branch with a slash
+			writeFileSync(join(wtGit, "commondir"), "../..\n");
+			writeFileSync(join(common, "refs", "heads", "feat", "x"), SHA + "\n");
+			const wt = join(root, "wt");
+			mkdirSync(wt);
+			writeFileSync(join(wt, ".git"), `gitdir: ${wtGit}\n`);
+			assert.equal(readRevision(wt), SHA.slice(0, 7), "worktree: pointer → HEAD → commondir → ref in the common dir");
+
+			// same worktree with the loose ref gone: packed-refs in the common dir must answer
+			unlinkSync(join(common, "refs", "heads", "feat", "x"));
+			writeFileSync(join(common, "packed-refs"), `# pack-refs with: peeled\n${SHA} refs/heads/feat/x\n${SHA} refs/heads/main\n`);
+			assert.equal(readRevision(wt), SHA.slice(0, 7), "worktree packed-refs fallback");
+
+			// plain checkout: .git is a directory with its own HEAD and refs
+			const plain = join(root, "plain");
+			mkdirSync(join(plain, ".git", "refs", "heads"), { recursive: true });
+			writeFileSync(join(plain, ".git", "HEAD"), "ref: refs/heads/main\n");
+			writeFileSync(join(plain, ".git", "refs", "heads", "main"), SHA + "\n");
+			assert.equal(readRevision(plain), SHA.slice(0, 7), "plain checkout still resolves");
+
+			// detached HEAD in the worktree: sha written straight into HEAD
+			writeFileSync(join(wtGit, "HEAD"), SHA + "\n");
+			assert.equal(readRevision(wt), SHA.slice(0, 7), "detached HEAD");
+
+			assert.equal(readRevision(root), null, "a dir without any .git leaves rev null, it does not throw");
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
 
 	console.log(`pi-translator.form.test.ts: ${n} tests passed`);
 }

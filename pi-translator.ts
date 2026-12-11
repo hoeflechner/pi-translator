@@ -163,7 +163,11 @@ export function differsFromSource(outText: string, source: string): boolean {
  *  no translator plausibly rewrites, and completeness is asserted on restore. */
 // The `C:\...` branch is not decoration: on a Windows host the absolute paths this
 // agent quotes constantly matched nothing and went to the translator unprotected.
-const PROTECTED = /```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`|https?:\/\/\S+|[A-Za-z]:[\\/][\w.\-\\/@]{2,}|(?:^|[\s(])~?\/[\w.\-\/@]{2,}(?![\w.-])/gm;
+// The last three branches enforce the quote rule as a GUARD, not a prompt wish:
+// measured 2026-12-11, both arms silently mangled quoted material despite the rule
+// (qwen changed a quoted log line's date 2026-12-11→2026-02-11 and prefixed "> ";
+// gemma rewrote "Zuerst"→"Zuerz") — 2 defects in 60 quote deliveries.
+const PROTECTED = /```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`|https?:\/\/\S+|[A-Za-z]:[\\/][\w.\-\\/@]{2,}|(?:^|[\s(])~?\/[\w.\-\/@]{2,}(?![\w.-])|^[ \t]*>.*$|^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?.*$|„[^“”„\n]+[“”"]/gm;
 
 export function maskProtected(text: string): { masked: string; spans: string[] } {
 	const spans: string[] = [];

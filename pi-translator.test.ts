@@ -167,6 +167,21 @@ t("unmask fails closed when the translator drops or duplicates a placeholder", (
 	assert.equal(unmaskProtected("mach es", spans).ok, false, "placeholder vanished from text entirely");
 });
 
+t("quoted material — blockquote lines, log lines, „…“ utterances — is masked, so it cannot be re-rendered", () => {
+	// 2026-12-11, both arms despite the prompt rule: qwen shipped a quoted log line as
+	// "> 2026-02-11 …" (date mangled 12→02, "> " prefixed), gemma shipped „Zuerz …“.
+	const src = "> warning: battery level below 20%, charge now\nDer Logeintrag zeigt das Problem:\n2026-12-11 09:14:02 ERROR [spc-04] watchdog timeout after 2500 ms\nDas Handbuch sagt „Zuerst die Hauptsicherung löschen, dann das Gehäuse öffnen.“ klar.\nDanach einfach neu starten.";
+	const { masked, spans } = maskProtected(src);
+	assert.ok(!masked.includes("battery level"), "blockquote line hidden");
+	assert.ok(!masked.includes("09:14:02"), "log line hidden");
+	assert.ok(!masked.includes("Hauptsicherung"), "quoted utterance hidden");
+	assert.ok(masked.includes("klar."), "the model's own prose stays renderable");
+	assert.ok(masked.includes("einfach neu starten"), "prose after a closing quote is not swallowed");
+	const back = unmaskProtected(masked, spans);
+	assert.ok(back.ok, "restore is complete");
+	assert.equal(back.text, src, "every quote byte-identical");
+});
+
 /* F2 prompt-translation template (§05) */
 t("prompt-translate template: NONE contract, no style appends, technical fidelity", () => {
 	const s = buildPromptTranslatePrompt("English");

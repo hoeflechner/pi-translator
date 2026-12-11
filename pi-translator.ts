@@ -197,7 +197,18 @@ export function unmaskProtected(text: string, spans: string[]): { ok: boolean; t
 		seen[i]++;
 		return spans[i];
 	});
-	const retyped = (i: number) => seen[i] === 0 && spans[i].length > 0 && out.includes(spans[i]);
+	// The placeholder's own bytes, or the same content retyped without a markdown
+	// wrapper (measured 2026-12-11: gemma retyped `> warning: …` from the question as
+	// a bare line — the quote rule protects the material, the backticks/`> ` are
+	// formatting the model may render; the >= 8 floor keeps a wrapper-only span from
+	// stripping to "" and accepting anything).
+	const stripWrapper = (s: string) => s.replace(/^`+|`+$/g, "").replace(/^>[ \t]?/, "").trim();
+	const retyped = (i: number) => {
+		if (seen[i] !== 0 || !spans[i]) return false;
+		if (out.includes(spans[i])) return true;
+		const bare = stripWrapper(spans[i]);
+		return bare.length >= 8 && out.includes(bare);
+	};
 	const ok = seen.every((n, i) => n === 1 || retyped(i)) && !/⟦\d+⟧/.test(out);
 	return { ok, text: ok ? out : text, missing: seen.map((n, i) => (n === 0 && !retyped(i) ? i : -1)).filter((i) => i >= 0), dups: seen.map((n, i) => (n > 1 ? i : -1)).filter((i) => i >= 0) };
 }

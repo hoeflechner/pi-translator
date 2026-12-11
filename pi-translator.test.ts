@@ -184,6 +184,7 @@ t("quoted material — blockquote lines, log lines, „…“ utterances — is 
 	// the same answer — refuse only what actually differs (measured 2026-12-11: 20/30
 	// gemma rows were correct output rejected for retyped-from-question spans)
 	assert.ok(unmaskProtected(masked.replace(/⟦2⟧/, "„Zuerst die Hauptsicherung löschen, dann das Gehäuse öffnen.“"), spans).ok, "retyped bytes are the same bytes");
+	assert.ok(unmaskProtected(masked.replace(/⟦0⟧/, "warning: battery level below 20%, charge now"), spans).ok, "retyped without the `> ` wrapper — the material is protected, the markdown is the model's to render");
 	assert.equal(unmaskProtected(masked.replace(/⟦2⟧/, "„Zuerz die Hauptsicherung löschen, dann das Gehäuse öffnen.“"), spans).ok, false, "a corrupted retype stays a reject");
 });
 

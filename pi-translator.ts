@@ -191,27 +191,34 @@ export function maskProtected(text: string): { masked: string; spans: string[] }
  *  different request (owner, 2026-10-24). */
 export function unmaskProtected(text: string, spans: string[]): { ok: boolean; text: string; missing: number[]; dups: number[] } {
 	const seen = new Array<number>(spans.length).fill(0);
+	// \u0000 marks the restored regions so retyped() can exclude them from its scan
+	// (\u0000 never occurs in model output; if it did, the regions merely merge).
 	const out = text.replace(/⟦(\d+)⟧/g, (whole, idx) => {
 		const i = Number(idx);
 		if (!Number.isInteger(i) || i < 0 || i >= spans.length) return whole;
 		seen[i]++;
-		return spans[i];
+		return `\u0000${spans[i]}\u0000`;
 	});
 	// The placeholder's own bytes, or the same content retyped without its markdown or
 	// quotation-mark wrappers (measured 2026-12-11: gemma retyped `> warning: …` as a
 	// bare line, and a „…" span with the proper closing glyph " — content byte-identical,
 	// wrapper normalized; the quote rule protects the material, the wrappers are
 	// formatting the model may render; the >= 8 floor keeps a wrapper-only span from
-	// stripping to "" and accepting anything).
+	// stripping to "" and accepting anything). Retyped bytes must appear OUTSIDE the
+	// restored placeholders: spans nest (an inline-code `2026-… ms` contains the bare
+	// log-line span), and counting a span as present because another span's restored
+	// text happens to contain it would silently accept a dropped quote.
 	const stripWrapper = (s: string) => s.replace(/^`+|`+$/g, "").replace(/^>[ \t]?/, "").replace(/^[\s„“”"']+|[\s„“”"']+$/g, "");
+	// regions of `out` that are NOT a restored placeholder — the model's own typing
+	const typed = out.replace(/\u0000[\s\S]*?\u0000/g, "");
 	const retyped = (i: number) => {
 		if (seen[i] !== 0 || !spans[i]) return false;
-		if (out.includes(spans[i])) return true;
+		if (typed.includes(spans[i])) return true;
 		const bare = stripWrapper(spans[i]);
-		return bare.length >= 8 && out.includes(bare);
+		return bare.length >= 8 && typed.includes(bare);
 	};
 	const ok = seen.every((n, i) => n === 1 || retyped(i)) && !/⟦\d+⟧/.test(out);
-	return { ok, text: ok ? out : text, missing: seen.map((n, i) => (n === 0 && !retyped(i) ? i : -1)).filter((i) => i >= 0), dups: seen.map((n, i) => (n > 1 ? i : -1)).filter((i) => i >= 0) };
+	return { ok, text: ok ? out.replaceAll("\u0000", "") : text, missing: seen.map((n, i) => (n === 0 && !retyped(i) ? i : -1)).filter((i) => i >= 0), dups: seen.map((n, i) => (n > 1 ? i : -1)).filter((i) => i >= 0) };
 }
 
 /** Spec §3 {append}: general ("*") entries verbatim, per-language labeled. */

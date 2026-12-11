@@ -186,6 +186,12 @@ t("quoted material — blockquote lines, log lines, „…“ utterances — is 
 	assert.ok(unmaskProtected(masked.replace(/⟦2⟧/, "„Zuerst die Hauptsicherung löschen, dann das Gehäuse öffnen.“"), spans).ok, "retyped bytes are the same bytes");
 	assert.ok(unmaskProtected(masked.replace(/⟦0⟧/, "warning: battery level below 20%, charge now"), spans).ok, "retyped without the `> ` wrapper — the material is protected, the markdown is the model's to render");
 	assert.equal(unmaskProtected(masked.replace(/⟦2⟧/, "„Zuerz die Hauptsicherung löschen, dann das Gehäuse öffnen.“"), spans).ok, false, "a corrupted retype stays a reject");
+	// spans nest (an inline-code copy of a line contains the bare log-line span) — a
+	// dropped placeholder must not be counted present because another span's restored
+	// text happens to contain its bytes
+	const nestSpans = ["`2026-12-11 09:14:02 ERROR [spc-04] watchdog timeout after 2500 ms`", "2026-12-11 09:14:02 ERROR [spc-04] watchdog timeout after 2500 ms"];
+	assert.deepEqual(unmaskProtected("die Zeile ⟦0⟧ war es", nestSpans).missing, [1], "⟦1⟧ dropped — its bytes live only inside the restored ⟦0⟧, not in the model's own typing");
+	assert.ok(unmaskProtected("die Zeile ⟦0⟧ — 2026-12-11 09:14:02 ERROR [spc-04] watchdog timeout after 2500 ms, zweimal", nestSpans).ok, "typed outside the restored region too — present");
 });
 
 /* F2 prompt-translation template (§05) */

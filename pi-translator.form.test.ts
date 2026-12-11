@@ -1,8 +1,8 @@
 /**
- * pi-translator.form.test.ts — async integration test of the ask_user form
- * path against the REAL extension factory: message_end (user → prompt call →
- * gate), message_end (assistant + ask_user → batch form call → translated
- * args + toolArgs metadata), context handler restore. Only the model itself
+ * pi-translator.form.test.ts — async integration test of the delivery path
+ * against the REAL extension factory: message_end (user → no call), message_end
+ * (assistant → formulate call → translated delivery + draft metadata), the
+ * `context` handler restore, and the guard/retry policy. Only the model itself
  * is stubbed. Run: node --experimental-strip-types pi-translator.form.test.ts
  */
 import assert from "node:assert/strict";
@@ -23,27 +23,6 @@ const t = async (name: string, fn: () => Promise<void>) => {
 	n++;
 };
 
-const UI_ARGS = {
-	questions: [
-		{
-			id: "dividends",
-			question: "Should the depot app book dividends in the future?",
-			detail: "This decides whether dividend bookings become part of the depot system scope.",
-			options: [
-				{ value: "yes", label: "Yes, book dividends", detail: "recorded as cash ledger entries" },
-				{ value: "no", label: "No, that is enough" },
-			],
-		},
-	],
-};
-const DE_BATCH = [
-	"Soll die Depot-App künftig Dividenden verbuchen?",
-	"Das entscheidet, ob Dividendenbuchungen Teil des Depot-Systems werden.",
-	"Ja, Dividenden buchen",
-	"als Buchungen im Cash-Ledger erfassen",
-	"Nein, das reicht so",
-];
-
 const USER_TEXT = "Soll das Depot Dividenden buchen? Bring es als Formular.";
 
 async function main() {
@@ -55,11 +34,11 @@ async function main() {
 	const seenOpts: any[] = [];
 	// everything that left the extension: the request as pi would receive it, plus opts
 	const wire: { req: any; opts: any }[] = [];
-	const counts = { formulate: 0, prompt: 0, reply: 0, form: 0 };
+	const counts = { formulate: 0, prompt: 0, reply: 0 };
 	// Formulate mode answers "<language>\n<text>" — the header must never reach the user.
 	const DE_REPLY = { stopReason: "stop", content: [{ type: "text", text: "German\nKurz gesagt: Das Depot soll Dividenden verbuchen." }] };
 	let reply: any = DE_REPLY; // formulate-branch answer, per test
-	const EN_PROMPT = { stopReason: "stop", content: [{ type: "text", text: "Should the depot app book dividends in the future? Ask via form." }] };
+	const EN_PROMPT = { stopReason: "stop", content: [{ type: "text", text: "Should the depot app book dividends in the future?" }] };
 	const ctx: any = {
 		cwd: "/tmp/pt-formtest", // no settings file → block-free, quiet
 		hasUI: false,
@@ -75,7 +54,6 @@ async function main() {
 					if (String(req.systemPrompt).includes("final formulation layer")) { counts.formulate++; seenOpts.push(opts); return reply; }
 					calls.push(payload.slice(0, 30));
 					if (payload.startsWith("USER REQUEST:")) { counts.prompt++; return EN_PROMPT; }
-					if (payload.includes("SEGMENTS:")) { counts.form++; return { stopReason: "stop", content: [{ type: "text", text: JSON.stringify(DE_BATCH) }] }; }
 					if (payload.includes("\nDRAFT:")) { counts.reply++; return reply; }
 					return { stopReason: "error", content: [] };
 				},
@@ -149,62 +127,17 @@ async function main() {
 		}
 	});
 
-	let translatedForm: any;
-	await t("ask_user form translated, machine fields and meta intact", async () => {
-		const msg = { role: "assistant", content: [{ type: "toolCall", name: "ask_user", arguments: UI_ARGS }] };
-		translatedForm = await handlers.message_end({ message: msg }, ctx);
-		assert.ok(translatedForm?.message, "form message replaced");
-		const args = translatedForm.message.content[0].arguments;
-		assert.equal(args.questions[0].question, DE_BATCH[0], "question translated");
-		assert.equal(args.questions[0].options[0].label, DE_BATCH[2], "label translated");
-		assert.equal(args.questions[0].id, "dividends", "id untouched");
-		assert.equal(args.questions[0].options[0].value, "yes", "value untouched");
-		assert.equal(args.questions[0].options[1].detail, undefined, "absent field stays absent");
-		const ta = translatedForm.message.piTranslator.toolArgs;
-		assert.equal(ta["0"].questions[0].question, UI_ARGS.questions[0].question, "English original kept as metadata");
-	});
-
-	await t("context handler restores English tool args for the model", async () => {
-		const userMsg = { role: "user", content: USER_TEXT, piTranslator: { userLang: "German" } };
-		const r = await handlers.context({ messages: [userMsg, translatedForm.message] }, ctx);
+	await t("context handler restores the working-language draft, and leaves the user turn alone", async () => {
+		// F1/F3: the transcript keeps the user-language delivery and the model reads
+		// the draft it actually wrote. The user message is state, not content —
+		// rewriting it would rewrite what the user asked.
+		const userMsg = { role: "user", content: USER_TEXT };
+		const drafted = { role: "assistant", content: [{ type: "text", text: "Kurz gesagt: Das Depot soll Dividenden verbuchen." }], piTranslator: { original: "In short: the depot should book dividends." } };
+		const r = await handlers.context({ messages: [userMsg, drafted] }, ctx);
 		assert.ok(r?.messages, "context rewritten");
-		assert.equal(r.messages[1].content[0].arguments.questions[0].question, UI_ARGS.questions[0].question, "model sees English args");
-		assert.equal(r.messages[0].content, USER_TEXT, "F3: the user message is handed over as written — state, not content");
-		assert.equal(translatedForm.message.content[0].arguments.questions[0].question, DE_BATCH[0], "session object NOT mutated (transcript keeps German)");
-	});
-
-	await t("second form call in same turn works (state independent)", async () => {
-		const msg = { role: "assistant", content: [{ type: "text", text: "Ich frage kurz:" }, { type: "toolCall", name: "ask_user", arguments: UI_ARGS }] };
-		const r = await handlers.message_end({ message: msg }, ctx);
-		assert.equal(r.message.content[1].arguments.questions[0].question, DE_BATCH[0], "block index handled correctly with leading text block");
-		assert.equal(r.message.content[0].text, "Ich frage kurz:", "leading narration passes through untouched");
-	});
-
-	await t("QUESTION carrying paths/URLs does not break form translation", async () => {
-		// Review MAJOR: masking the whole payload minted ⟦n⟧ placeholders from
-		// the question's code/paths that the translator must never echo →
-		// unmaskProtected failed by construction. Only SEGMENTS may be masked.
-		await handlers.before_agent_start({ prompt: "Fixe das Deployment in /srv/app/v2 (Log: https://grafana.example.com/d/abc) und frage mich per Formular.", systemPromptOptions: { sections } }, ctx);
-		const msg = { role: "assistant", content: [{ type: "toolCall", name: "ask_user", arguments: UI_ARGS }] };
-		const r = await handlers.message_end({ message: msg }, ctx);
-		assert.equal(r?.message?.content?.[0]?.arguments?.questions?.[0]?.question, DE_BATCH[0], "form still translates");
-		assert.ok(r.message.piTranslator.toolArgs["0"], "original still preserved");
-	});
-
-	await t("assistant message with BOTH translated draft and tool args restores both", async () => {
-		// MEDIUM hardening: original + toolArgs must restore sequentially, not
-		// via if/else (else the model silently reads translated tool args).
-		const dual = {
-			role: "assistant",
-			content: [
-				{ type: "text", text: "Ich frage kurz:" },
-				{ type: "toolCall", name: "ask_user", arguments: { questions: [{ id: "x", question: "Deutsche Frage?" }] } },
-			],
-			piTranslator: { original: "Let me ask:", toolArgs: { "1": { questions: [{ id: "x", question: "English question?" }] } } },
-		};
-		const r = await handlers.context({ messages: [dual] }, ctx);
-		assert.equal(r.messages[0].content[0].text, "Let me ask:", "text original restored");
-		assert.equal(r.messages[0].content[1].arguments.questions[0].question, "English question?", "tool args original restored too");
+		assert.equal(r.messages[1].content[0].text, "In short: the depot should book dividends.", "the model sees the working-language draft");
+		assert.equal(r.messages[0].content, USER_TEXT, "F3: the user message is handed over as written");
+		assert.equal(drafted.content[0].text, "Kurz gesagt: Das Depot soll Dividenden verbuchen.", "session object NOT mutated (transcript keeps the user's language)");
 	});
 
 	await t("injected custom-message run (no event.prompt) keeps the delivery language", async () => {

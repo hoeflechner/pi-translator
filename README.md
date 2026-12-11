@@ -96,15 +96,15 @@ Design properties:
   pi is not streaming, so the timer alone could not stop an endpoint that accepts
   the request and answers slowly; `timeoutMs` puts the same ceiling on the fetch. Formulation is not a
   translation, it retypes the whole answer (~11 s per 1000 output characters
-  measured on the worker), so a long answer legitimately needs 30–60 s. Forms
-  and summaries keep 25 s: there a slow response is a hang, and a five-minute
-  freeze before an `ask_user` form ships is a worse bug than the one the ceiling
-  raises.
+  measured on the worker), so a long answer legitimately needs 30–60 s. The
+  summary call keeps 25 s: a short payload where a slow response is a hang, and
+  a five-minute freeze before a compaction summary lands is a worse bug than the
+  one the ceiling raises.
 * **The thinking level belongs to the endpoint, not to us.** Formulate mode
   sends **no level at all** and inherits whatever the model's server defaults to
   (owner decision 2026-11-01) — a level we pick breaks on models that expose no
   such option or name their levels differently, and re-derivation, which is the
-  whole job, is what thinking buys. Forms and summaries still ask `minimal`,
+  whole job, is what thinking buys. The summary call still asks `minimal`,
   where thinking is pure waste. Recorded cost of the default on this worker:
   it is `xhigh` — 12,788 completion tokens for 6,700 characters, answer latency
   above the 16.9 s median the `medium` runs measured; the cheap levels answer in
@@ -113,11 +113,6 @@ Design properties:
 * **Style is user config, not code.** Rules like "German answers must use
   informal *du*" are `promptAppend` entries — per-language labeled lines the
   formulation call applies itself.
-* **Question forms travel in your language too.** `ask_user` human fields
-  (question, detail, option labels) go through one batched call; machine fields
-  (`id`, `value`) are untouched. Any structural doubt → the English form is kept
-  and you are warned; a shifted label never ships. `ask_caller` is deliberately
-  **not** translated (its consumer is another agent).
 * **Nothing is harvested or persisted** beyond the normal session transcript
   (plus your own optional audit log).
 

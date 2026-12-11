@@ -1,4 +1,4 @@
-// Live check of the four real translator calls, without pi: the real prompt builders
+// Live check of the real translator calls, without pi: the real prompt builders
 // and masking from ../pi-translator.ts, the real request builder and fetch from pi-ai,
 // the real endpoint. Only pi's session layer is replaced by the opts callTranslator
 // passes. Needs network; needs an endpoint that answers.
@@ -16,8 +16,7 @@ import { readFileSync, readdirSync } from "fs";
 import { homedir } from "os";
 import { join } from "path";
 import {
-	buildPromptTranslatePrompt, buildBatchTranslatePrompt, buildFormulatePrompt,
-	parseBatchReply, renderAppend, maskProtected,
+	buildPromptTranslatePrompt, buildFormulatePrompt, renderAppend,
 } from "../pi-translator.ts";
 
 const AGENT = join(homedir(), ".pi", "agent");
@@ -86,26 +85,9 @@ console.log(`model ${model.provider}/${model.id}  ctx ${model.contextWindow}  ro
 	check("did not answer the question", !/watchdog reset (occurs|because)|because the safety/i.test(r.text) || /why does the PLC/i.test(r.text));
 }
 
-// 2 — the agent's English reply rendered for the German reader, batch of 3 UI strings
+// 2 — the agent's English reply rendered for the German reader
 {
-	console.log("\n[2] batch segments → reader language  (du-form append active, 25 s ceiling)");
-	const strings = ["Save the calibration", "Discard changes", "The recipe was updated successfully"];
-	const masked = maskProtected(JSON.stringify(strings));
-	const question = "Speicher die Kalibrierung, aber verwerfe die Änderungen am Rezept.";
-	const sys = buildBatchTranslatePrompt(WORKING, append, null, strings.length);
-	const r = await call(sys, `QUESTION:\n${question}\n\nSEGMENTS:\n${masked.masked}`, { reasoning: "minimal", maxTokens: TRANSLATE_MAX_TOKENS });
-	console.log(`      ${r.ms} ms, stop=${r.stop}, ${r.text.length} chars, reasoning ${r.reasoningText.length}${r.err ? ", err=" + r.err : ""}`);
-	console.log(`      → ${r.text.slice(0, 200)}`);
-	const parsed = parseBatchReply(r.text, strings.length);
-	check("parseable JSON array of 3", Array.isArray(parsed) && parsed.length === 3, parsed ? JSON.stringify(parsed) : r.text.slice(0, 60));
-	check("answered inside the ceiling", r.ms < CALL_CEILING, `${r.ms} ms`);
-	check("uses informal du, never Sie", !/\bSie\b|\bIhre\b|\bIhnen\b/i.test(r.text || ""));
-	check("kept machine-ish word 'Rezept' consistent with a German answer", /[a-zäöüß]/.test(r.text || ""));
-}
-
-// 3 — formulation of a telegraphic draft into the reader's language
-{
-	console.log("\n[3] formulate draft → reader language  (no level sent → adapter pins thinkingLevelMap.off, cap 8192, 5 min ceiling)");
+	console.log("\n[2] formulate draft → reader language  (no level sent → adapter pins thinkingLevelMap.off, cap 8192, 5 min ceiling)");
 	const question = "Warum macht die SPS beim Rezeptwechsel einen Watchdog-Reset, und sollen wir zurückrollen?";
 	const draft = "SPS 2.2.5 nach Update. Watchdog bei Rezeptwechsel, ~3 von 10. Safety-Modul + neue Feldbus-Blibliothek. Hersteller nicht reproduzierbar. Empfehlung: Rollback 2.2.4, dann 2.2.6 abwarten.";
 	const r = await call(buildFormulatePrompt(append, TARGET), `QUESTION:\n${question}\n\nDRAFT:\n${draft}`, { maxTokens: FORMULATE_MAX_TOKENS });
@@ -120,9 +102,9 @@ console.log(`model ${model.provider}/${model.id}  ctx ${model.contextWindow}  ro
 	check("inside the 5 min formulate ceiling", r.ms < FORMULATE_CEILING, `${r.ms} ms`);
 }
 
-// 4 — regression control: a thinking level leaking into the formulation call
+// 3 — regression control: a thinking level leaking into the formulation call
 {
-	console.log("\n[4] CONTROL — reasoning high leaking into the formulation call (what a session level would do)");
+	console.log("\n[3] CONTROL — reasoning high leaking into the formulation call (what a session level would do)");
 	const question = "Warum macht die SPS beim Rezeptwechsel einen Watchdog-Reset?";
 	const draft = "SPS 2.2.5. Watchdog bei Rezeptwechsel. Empfehlung Rollback.";
 	const r = await call(buildFormulatePrompt(append, TARGET), `QUESTION:\n${question}\n\nDRAFT:\n${draft}`, { reasoning: "high", maxTokens: FORMULATE_MAX_TOKENS });

@@ -76,6 +76,15 @@ carry no question, where guessing would be the older bug. Still live from that
 review: **R4** (log every decision — implemented), **R6** (no-comments clause
 and a defined noop — implemented).
 
+**Deleted 2026-12-11: the `ask_user` question-form path** — `translateUiForm`, the
+batch prompt/parse pair (`buildBatchTranslatePrompt` / `parseBatchReply`),
+`collectUiStrings` / `applyUiStrings`, the `toolArgs` metadata and its restore, and
+the dead `userLang` field next to it. Nothing registers a tool called `ask_user`: not
+pi 1.5.2, not 1.8.0 (`grep -rl ask_user …/pi-coding-agent/dist` → no hit), not any
+package installed here. The code translated a form no session ever produced, and its
+tests exercised the extension's handling of a message pi never sends. R1 above is left
+as written — it records a decision, it does not describe the code.
+
 **R7 — the gate is now a script, not a wish.** `scripts/audit-gate.mjs
 [logfile] [--since <date>] [--working <name>]` prints M1–M7 per worker label and exits 1 on any
 FALSIFIED; `scripts/audit-gate.test.mjs` pins them against a fixture with

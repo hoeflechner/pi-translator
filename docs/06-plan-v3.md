@@ -77,7 +77,7 @@ review: **R4** (log every decision — implemented), **R6** (no-comments clause
 and a defined noop — implemented).
 
 **R7 — the gate is now a script, not a wish.** `scripts/audit-gate.mjs
-[logfile] [--since <date>]` prints M1–M5 per worker label and exits 1 on any
+[logfile] [--since <date>] [--working <name>]` prints M1–M7 per worker label and exits 1 on any
 FALSIFIED; `scripts/audit-gate.test.mjs` pins them against a fixture with
 hand-computed values. R7 defined the population as `dir:"polish"`; F4 has one
 call per answer, so it is `dir:"reply"` rows with `mode:"formulate"` minus
@@ -90,6 +90,8 @@ call per answer, so it is `dir:"reply"` rows with `mode:"formulate"` minus
 | M3 | `reject`+`error`+`none` / calls | >15% fails | the guards are fighting the model |
 | M4 | call `ms` p90 | >60 s fails | the reply p90 it replaced was 72.1 s (01 §8) — the bet must be cheaper than the tail |
 | M5 | median `ratio` | >1.5 watch | manufactured filler creeping in before it is fatal |
+| M6 | mean `verbatim` (share of DRAFT sentences reproduced word-for-word) | reported, never judged | the owner decided a re-used sentence is not a defect; it stays because "did it reword at all" is invisible in `ratio` |
+| M7 | delivered rows claiming the **working** language whose `shared` ≥ 0.6 (`--working`, default English) | >10% fails, 3–10% watch | the class no hot-path guard may decide: with no target in code (auto mode) an untranslated paraphrase can only be rejected by guessing a language. Measured 2026-12-11: 0.20 on a candidate model whose German deliveries came back as edited English, 0.05 on the shipped one |
 
 Under **100 calls** per label every share prints as `thin` and falsifies nothing
 — five turns must never put a model in the dock. Per-label, never global: a

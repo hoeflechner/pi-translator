@@ -3,7 +3,7 @@
  * runtime. Run: node --experimental-strip-types pi-translator.test.ts
  */
 import assert from "node:assert/strict";
-import { proseOnly, scriptsOf, scriptGuardOk, lengthOk, renderAppend, buildPromptTranslatePrompt, workingGuideline, withReminder, maskProtected, unmaskProtected, differsFromSource, replaceText, collectUiStrings, applyUiStrings, parseBatchReply, buildBatchTranslatePrompt, buildFormulatePrompt, parseLanguageName, canonicalLangName, splitLanguageHeader, normText, ratioOf, callCeilingMs } from "./pi-translator.ts";
+import { proseOnly, scriptsOf, scriptGuardOk, lengthOk, renderAppend, buildPromptTranslatePrompt, workingGuideline, withReminder, maskProtected, unmaskProtected, differsFromSource, replaceText, collectUiStrings, applyUiStrings, parseBatchReply, buildBatchTranslatePrompt, buildFormulatePrompt, parseLanguageName, canonicalLangName, splitLanguageHeader, normText, ratioOf, callCeilingMs, sharedWordShare, wrongLanguage } from "./pi-translator.ts";
 
 let n = 0;
 const t = (name: string, fn: () => void) => {
@@ -407,6 +407,34 @@ t("lengthOk ceiling is a parameter: formulation gets room, truncation never does
 	assert.ok(lengthOk("y".repeat(700), draft, 4), "up to the 4× cap");
 	assert.ok(!lengthOk("y".repeat(900), draft, 4), "beyond the cap is refused — the ceiling is never deleted (R6)");
 	assert.ok(!lengthOk("y".repeat(40), draft, 4), "a 0.2× truncation fails the floor in any mode");
+});
+
+t("the formulation prompt keeps the quoted-material rule (2026-12-11)", () => {
+	// Code, paths and URLs are masked in code; a `>` blockquote or a quoted utterance
+	// is not, so without this line the model renders someone else's words too. Measured
+	// on a log-line + „…“ draft: maskProtected returned 0 spans.
+	const p = buildFormulatePrompt("", "German");
+	assert.match(p, /someone else's words[\s\S]*byte-identical/, "quoted material is named as content to reproduce");
+});
+
+t("sharedWordShare separates a paraphrase of the draft from a translation of it", () => {
+	const draft = "The reliability layer acknowledges every segment and retransmits lost ones, so the byte stream arrives intact.";
+	// same English, lightly edited — the failure the guards used to call a translation
+	assert.ok(sharedWordShare(draft, "The reliability layer acknowledges each segment and retransmits any lost segment, so the byte stream arrives intact.") >= 0.6, "an edited copy keeps most of the draft's words");
+	assert.ok(sharedWordShare(draft, "Die Zuverlässigkeitsschicht bestätigt jedes Segment und sendet verlorene erneut, damit der Byte-Strom heil ankommt.") <= 0.3, "a real translation shares almost none");
+	assert.equal(sharedWordShare("text mit wörtern", ""), 0, "empty output has no words to share");
+	assert.equal(sharedWordShare("```python\nimport csv\n```", "```python\nimport csv\n```"), 0, "code is not prose — a code answer must not read as a copy");
+});
+
+t("wrongLanguage rejects only a known claim that is not the target", () => {
+	assert.equal(wrongLanguage("German", "German"), false, "the target is allowed");
+	assert.equal(wrongLanguage("English", "English"), false, "target == working (an English-reading user) is legit, not a defect");
+	assert.equal(wrongLanguage("English", "German"), true, "the silent-English class: we owe German, it says English");
+	assert.equal(wrongLanguage("german", "DE"), false, "case and the two-letter form normalise to the same name");
+	assert.equal(wrongLanguage("Deutsch", "English"), false, "an unknown claim name must not reject — a naming accident is not a defect");
+	assert.equal(wrongLanguage("Python", "English"), false, "'lang: Python' on a code answer stays deliverable");
+	assert.equal(wrongLanguage("English", null), false, "no target (auto mode) — never guess, never reject");
+	assert.equal(wrongLanguage(null, "German"), false, "a missing header is not evidence");
 });
 
 console.log(`pi-translator.test.ts: ${n} tests passed`);

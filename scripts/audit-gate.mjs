@@ -12,10 +12,12 @@
  * model). Everything else is R7 as written.
  */
 import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
 const THRESH = {
 	classA: { watch: 0.02, fail: 0.05 }, // >5%: no better than the worker's own German (01 §4: 10-24% corrupted)
 	noop: { fail: 0.3 }, // >30%: the polisher is doing nothing — the weak-model signature
+	paraphrase: { watch: 0.03, fail: 0.1 }, // M7: delivered in the working language while keeping the DRAFT's own words
 	failed: { fail: 0.15 }, // >15%: the guards are fighting the model
 	p90ms: { fail: 60_000 }, // the reply p90 it replaces was 72.1s (01 §8) — the bet must be cheaper
 	ratio: { watch: 1.5 }, // median prose growth: manufactured filler creeping in
@@ -26,7 +28,7 @@ const CLASS_A = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=
 // A class-A character in a legitimately CJK answer is not a defect.
 const CJK_LANG = /chinese|cantonese|japanese|korean|mandarin/i;
 
-export function gate(rows) {
+export function gate(rows, working = "English") {
 	const byModel = new Map();
 	for (const r of rows) {
 		if (r.dir !== "reply" || r.mode !== "formulate" || r.verdict === "skip") continue;
@@ -51,6 +53,14 @@ export function gate(rows) {
 			// Delivered rows whose target language never got parsed — M1 and M2
 			// silently shrink without this being visible.
 			langNull: delivered.filter((r) => !r.lang).length,
+			// M7, the class no hot-path guard may decide: an auto-mode turn has no target
+			// in code, so a model that "translated" into lightly edited working-language
+			// text cannot be rejected without guessing. Measured, not guessed: the claim
+			// says the working language AND the output kept most of the DRAFT's own words.
+			// Measured 2026-12-11: 0.20 on gemma (thinking off), 0.05 on the shipped model.
+			M7: delivered.length
+				? delivered.filter((r) => (r.lang ?? "").toLowerCase() === working.toLowerCase() && typeof r.shared === "number" && r.shared >= 0.6).length / delivered.length
+				: null,
 		};
 		const thin = rs.length < MIN_CALLS;
 		m.status = {
@@ -66,6 +76,7 @@ export function gate(rows) {
 			// defect, so a copy rate above some line must not falsify anything. It stays
 			// because "did the polisher reword at all" is invisible in ratio.
 			M6: m.M6 === null ? "n/a" : "info",
+			M7: share(m.M7, THRESH.paraphrase, thin),
 		};
 		m.falsified = Object.values(m.status).includes("FALSIFIED");
 		out.push(m);
@@ -81,7 +92,10 @@ function percentile(a, p) {
 	return s[Math.min(s.length - 1, Math.ceil(p * s.length) - 1)];
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// pathToFileURL, not a string template: `file://${process.argv[1]}` never matches on
+// Windows (`C:\path` vs `file:///C:/path`), which left the CLI — and the part of
+// audit-gate.test.mjs that drives it — silently dead on that host.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
 	const args = process.argv.slice(2);
 	// Two value flags; a helper, because picking a flag's value out of argv by
 	// indexOf is exactly how the file argument would silently become "2026-11-01".
@@ -105,7 +119,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 			}
 		})
 		.filter((r) => r && (!since || Date.parse(r.ts) >= since) && (!revs || revs.includes(String(r.rev))));
-	const res = gate(rows);
+	const working = val("--working") ?? "English";
+	const res = gate(rows, working);
 	if (!res.length) {
 		console.log(`no formulate-mode reply rows in ${file} — nothing measured (pre-F4 log, or the host was never restarted)`);
 		process.exit(0);
@@ -119,6 +134,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 		console.log(`  M4 latency p90         ${m.M4 === null ? "  —  " : `${(m.M4 / 1000).toFixed(1)}s`}  ${m.status.M4}   (fail >${THRESH.p90ms.fail / 1000}s)`);
 		console.log(`  M5 median ratio        ${m.M5 === null ? "  —  " : m.M5.toFixed(2)}   ${m.status.M5}   (watch >${THRESH.ratio.watch})`);
 		console.log(`  M6 verbatim copied     ${pct(m.M6).padStart(6)}  ${m.status.M6}   (reported, not judged)`);
+		console.log(`  M7 working-lang copy   ${pct(m.M7).padStart(6)}  ${m.status.M7}   (fail >${THRESH.paraphrase.fail * 100}%, watch >${THRESH.paraphrase.watch * 100}%; --working ${working})`);
 		if (m.calls < MIN_CALLS) console.log(`  ⚠ under ${MIN_CALLS} calls — shares are reported but not verdicts ("thin")`);
 	}
 	const bad = res.filter((m) => m.falsified);

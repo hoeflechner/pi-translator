@@ -256,6 +256,7 @@ ${lang}
 - Add nothing that is not in the DRAFT.
 - The DRAFT is often telegraphic — fragments and half-sentences the agent saved for its own context. Render them as complete, natural sentences: supply the grammar the fragments dropped (verbs, articles, connectives). Grammar only; a fact the DRAFT does not state does not exist. Lists stay lists, but each item reads as a sentence. A one-line answer stays one line.
 - First line: the name of the language you answered in, in English (e.g. German). Second line onwards: the answer.
+- Material the DRAFT presents as someone else's words — a blockquote, a log or error line, a quoted utterance — is content to reproduce, not to render: keep it byte-identical, its own language included. Your own prose is yours to write.
 - Nothing else: no comments about translating, no copy of the source, and never answer the QUESTION yourself.
 Preserve markdown structure exactly; code fences, inline code, paths, commands and URLs byte-identical.
 ${PLACEHOLDER_RULE}
@@ -312,6 +313,34 @@ export function verbatimShare(draft: string, out: string): number {
 	if (!sentences.length) return 0;
 	const o = norm(out);
 	return sentences.filter((x) => o.includes(x)).length / sentences.length;
+}
+
+/** Share of the OUTPUT's content words that the DRAFT already contains. The
+ *  untranslated-paraphrase signature: a formulation that only edits the DRAFT's own
+ *  words keeps most of them (measured 0.67–0.75 when a German-bound answer shipped
+ *  in English, verdict "text"), while a real translation of the same draft sits at
+ *  0.07. Code is excluded by proseOnly — otherwise every code answer reads as a copy. */
+export function sharedWordShare(draft: string, out: string): number {
+	const words = (x: string) => new Set(proseOnly(x).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3));
+	const d = words(draft);
+	const o = [...words(out)];
+	if (!o.length) return 0;
+	return Number((o.filter((w) => d.has(w)).length / o.length).toFixed(2));
+}
+
+/** The formulate call names the language it answered in, and nothing compared that
+ *  to the language we owe the reader — so "translate this" answered with lightly
+ *  edited English shipped as a translation (measured 2026-12-11: 4/10 turns on one
+ *  model, 1/20 on the other, every one of them verdict "text"). Only a claim that
+ *  normalises to a language we know may reject: "Deutsch" and "Python" must pass,
+ *  or a naming accident throws away a good answer. It only runs when a target is
+ *  KNOWN (forced, or the last delivered answer) — with none, judging the claim means
+ *  guessing a language, which is the failure this extension refuses. */
+export function wrongLanguage(claim: string | null | undefined, target: string | null): boolean {
+	if (!claim || !target) return false;
+	const c = canonicalLangName(claim).toLowerCase();
+	if (!Object.values(LANG_NAMES).some((n) => n.toLowerCase() === c)) return false;
+	return c !== canonicalLangName(target).toLowerCase();
 }
 
 /** True when the DRAFT itself carries non-Latin script — the case scriptGuardOk
@@ -415,9 +444,9 @@ export function replaceText(content: any[], text: string): any[] {
  *  `why: "timeout"` is not retried either — a slow model retried is a double stall. */
 /** One guard set for every outbound call; `header` marks formulate mode, where
  *  the model returns a language-name line before the answer. */
-type Guards = { question: string; draft: string; spans: string[]; rejectNone: boolean; extraAllowed?: string; skipDiffers?: boolean; skipScript?: boolean; header?: boolean };
+type Guards = { question: string; draft: string; spans: string[]; rejectNone: boolean; extraAllowed?: string; skipDiffers?: boolean; skipScript?: boolean; header?: boolean; targetName?: string | null };
 
-type Attempt = { kind: "none" } | { kind: "text"; text: string; lang?: string } | { kind: "error"; why: "transport" | "timeout" } | { kind: "reject"; guard: string; hint?: string; missing?: number[]; dups?: number[] };
+type Attempt = { kind: "none" } | { kind: "text"; text: string; lang?: string } | { kind: "error"; why: "transport" | "timeout" | "aborted" } | { kind: "reject"; guard: string; hint?: string; missing?: number[]; dups?: number[] };
 
 /** Anything but a usable translation or an explicit NONE. */
 const failed = (a: Attempt) => a.kind === "error" || a.kind === "reject";
@@ -487,7 +516,7 @@ async function callTranslator(ctx: any, model: any, systemPrompt: string, payloa
 	}, ceilingMs);
 	const relay = () => ctrl.abort();
 	ctx.signal?.addEventListener?.("abort", relay);
-	const opts: any = { signal: ctrl.signal, maxTokens: formulate ? FORMULATE_MAX_TOKENS : TRANSLATE_MAX_TOKENS };
+	const opts: any = { signal: ctrl.signal, maxTokens: formulate ? FORMULATE_MAX_TOKENS : TRANSLATE_MAX_TOKENS, timeoutMs: ceilingMs };
 	if (reasoning && !reasoningUnsupported.has(key)) opts.reasoning = reasoning;
 	try {
 		const out = await ctx.modelRegistry.streamSimple(model, request, opts).result();
@@ -497,7 +526,7 @@ async function callTranslator(ctx: any, model: any, systemPrompt: string, payloa
 		// second call, not a probe.
 		if (!reasoning || text || reasoningUnsupported.has(key)) return out;
 		reasoningUnsupported.add(key);
-		return await ctx.modelRegistry.streamSimple(model, request, { signal: ctrl.signal, maxTokens: opts.maxTokens }).result();
+		return await ctx.modelRegistry.streamSimple(model, request, { signal: ctrl.signal, maxTokens: opts.maxTokens, timeoutMs: opts.timeoutMs }).result();
 	} finally {
 		clearTimeout(timer);
 		ctx.signal?.removeEventListener?.("abort", relay);
@@ -515,7 +544,12 @@ async function translateOnce(
 ): Promise<Attempt> {
 	try {
 		const out = await callTranslator(ctx, model, systemPrompt, payload, reasoningUnsupported, timedOut, callCeilingMs(!!guards.header), guards.header ? formulateReasoning() : "minimal", !!guards.header);
-		if (out.stopReason === "error") return { kind: "error", why: timedOut.v ? "timeout" : "transport" };
+		// pi-ai reports an aborted stream as "aborted", not "error" — with a partial
+		// body that would have passed for a finished translation (the truncated-answer
+		// class). "aborted" never retries: it is either our ceiling firing again or pi
+		// tearing the run down, and a second call doubles what the user is waiting for.
+		if (out.stopReason === "error" || out.stopReason === "aborted")
+			return { kind: "error", why: timedOut.v ? "timeout" : out.stopReason === "aborted" ? "aborted" : "transport" };
 		const raw = (out.content as any[])
 			.filter((b) => b.type === "text")
 			.map((b) => b.text)
@@ -557,6 +591,10 @@ async function translateOnce(
 			if (!text) return { kind: "reject", guard: "empty" };
 		}
 		if (!guards.skipScript && !scriptGuardOk(text, guards.question, guards.draft, guards.extraAllowed ?? "")) return { kind: "reject", guard: "script" };
+		// The model's own language claim vs the language we owe the reader. Deliberately
+		// silent when the target is unknown (auto mode, no remembered answer): guessing a
+		// language from a word table is the failure mode this extension refuses.
+		if (guards.header && wrongLanguage(lang, guards.targetName ?? null)) return { kind: "reject", guard: "wrong-language" };
 		// Terse drafts (prose under ~80 chars) translate disproportionally
 		// longer in inflecting targets; refusing correct output is worse.
 		// A formulation that re-derives wording legitimately lengthens; 4× still
@@ -565,7 +603,11 @@ async function translateOnce(
 		if (!guards.skipDiffers && !differsFromSource(text, guards.draft)) return { kind: "reject", guard: "overlap" }; // untranslated/meta output
 		return { kind: "text", text, lang };
 	} catch {
-		return timedOut.v ? { kind: "error", why: "timeout" } : { kind: "error", why: "transport" };
+		if (timedOut.v) return { kind: "error", why: "timeout" };
+		// pi's run-abort reaching us through the fetch (undici throws AbortError) is not
+		// a transport fluke — labelling it so would spend a retry on a run the user ended.
+		if (ctx.signal?.aborted) return { kind: "error", why: "aborted" };
+		return { kind: "error", why: "transport" };
 	}
 }
 
@@ -712,6 +754,9 @@ export default function (pi: ExtensionAPI) {
 						ratio: attempt.kind === "text" ? ratioOf(attempt.text, source) : null,
 						inherited_cjk: foreignScriptIn(guards.draft),
 						verbatim: attempt.kind === "text" ? Number(verbatimShare(guards.draft, attempt.text).toFixed(2)) : null,
+						// The paraphrase the other numbers cannot see: how many of the output's
+						// own words the DRAFT already had (audit-gate M7).
+						shared: attempt.kind === "text" ? sharedWordShare(guards.draft, attempt.text) : null,
 					}
 				: {}),
 		});
@@ -902,9 +947,12 @@ export default function (pi: ExtensionAPI) {
 		const questionHasLanguage = proseOnly(lastUserPrompt).length >= 3;
 		const target = forced ?? (questionHasLanguage ? null : lastLang);
 		const systemPrompt = buildFormulatePrompt(renderAppend(settings?.promptAppend), target);
-		const attempt = await translateWithRetry(ctx, translator, systemPrompt, draft, { question: lastUserPrompt, draft, spans: [], rejectNone: true, skipScript: !!forced, skipDiffers: true, header: true }, "reply");
+		const attempt = await translateWithRetry(ctx, translator, systemPrompt, draft, { question: lastUserPrompt, draft, spans: [], rejectNone: true, skipScript: !!forced, skipDiffers: true, header: true, targetName: target }, "reply");
 		if (failed(attempt)) {
-			notify(ctx, `translation ${attempt.kind === "reject" ? `rejected by the ${attempt.guard} guard` : `failed (${attempt.why})`} (${translator.label}) — delivering original answer`);
+			// pi is tearing the run down when its own signal aborts us: a warning about a
+			// translation the user just cancelled is noise, the audit row is enough.
+			if (!(attempt.kind === "error" && attempt.why === "aborted"))
+				notify(ctx, `translation ${attempt.kind === "reject" ? `rejected by the ${attempt.guard} guard` : `failed (${attempt.why})`} (${translator.label}) — delivering original answer`);
 			return;
 		}
 		if (attempt.kind === "none") {

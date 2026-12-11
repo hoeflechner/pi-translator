@@ -76,14 +76,25 @@ Design properties:
   finished inside 60 % of the ceiling. Outputs also pass a Unicode-script guard
   (catches the CJK-leak class table-free), a length check (floor 0.4×, ceiling
   2.5×, 4× in formulate mode because re-deriving legitimately lengthens) and
-  the noop check. The word-overlap/echo guard is **off** in formulate mode —
+  the noop check. Formulate mode also compares the language the model *claims*
+  it answered in against the language we owe the reader — a claim that names a
+  known language which is not the target is rejected (`wrong-language`). Only
+  when a target is known (forced, or the last delivered answer): with none,
+  judging the claim would mean guessing a language, and unknown names like
+  `Deutsch` or `Python` never reject. The word-overlap/echo guard is **off** in formulate mode —
   re-derivation rewords by definition, and it has its own protection against the
   failure that guard used to catch (the prompt forbids *describing* the draft,
   which is what the model actually did in the field).
 * **Only a transport failure is retried.** A timeout is never retried — a slow
   model retried is a double stall, and that mislabelling once cost users 50 s
-  per answer while blaming the network.
-* **Ceilings: 25 s, and 300 s in formulate mode.** Formulation is not a
+  per answer while blaming the network. Neither is a stream pi-ai reports as
+  `stopReason: "aborted"`: that is an error with a partial body, and the partial
+  body is never delivered as a finished answer (nor warned about, when pi itself
+  is tearing the run down).
+* **Ceilings: 25 s, and 300 s in formulate mode — as an aborting timer *and* as
+  `timeoutMs`.** `ctx.signal` is pi's run-abort signal and is undefined whenever
+  pi is not streaming, so the timer alone could not stop an endpoint that accepts
+  the request and answers slowly; `timeoutMs` puts the same ceiling on the fetch. Formulation is not a
   translation, it retypes the whole answer (~11 s per 1000 output characters
   measured on the worker), so a long answer legitimately needs 30–60 s. Forms
   and summaries keep 25 s: there a slow response is a hang, and a five-minute

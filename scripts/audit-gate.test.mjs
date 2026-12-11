@@ -34,12 +34,12 @@ assert.equal(m.M6, 0.3, "30% of draft sentences copied verbatim");
 assert.equal(m.M6, 0.3, "30% of draft sentences copied verbatim");
 assert.equal(m.M6, 0.3, "30% of draft sentences copied verbatim");
 assert.equal(m.langNull, 0);
-assert.deepEqual(m.status, { M1: "FALSIFIED", M2: "ok", M3: "ok", M4: "ok", M5: "ok", M6: "info" });
+assert.deepEqual(m.status, { M1: "FALSIFIED", M2: "ok", M3: "ok", M4: "ok", M5: "ok", M6: "info", M7: "ok" });
 assert.equal(m.falsified, true);
 
 // A clean population holds, and the two watch thresholds are reachable.
 const clean = gate([...many(100, { verdict: "text", out: "Sauberes Deutsch.", ratio: 1.1, verbatim: 0.2 })])[0];
-assert.deepEqual(clean.status, { M1: "ok", M2: "ok", M3: "ok", M4: "ok", M5: "ok", M6: "info" });
+assert.deepEqual(clean.status, { M1: "ok", M2: "ok", M3: "ok", M4: "ok", M5: "ok", M6: "info", M7: "ok" });
 assert.equal(clean.falsified, false);
 const padded = gate([...many(100, { verdict: "text", out: "x", ratio: 1.9 })])[0];
 assert.equal(padded.status.M5, "watch", "filler growth is visible before it is fatal");
@@ -51,6 +51,19 @@ const dirty = gate([...many(100, { verdict: "text", out: "漢字" })])[0];
 assert.equal(dirty.status.M1, "FALSIFIED");
 const copier = gate([...many(100, { verdict: "text", out: "x", verbatim: 0.92 })])[0];
 assert.equal(copier.status.M6, "info", "copy rate is reported, never falsified (owner: re-using a sentence is fine)");
+
+// M7, the class the hot path may not decide: in auto mode there is no target in code,
+// so a polisher that "translated" into lightly edited working-language text cannot be
+// rejected without guessing a language. Measured 2026-12-11: 0.20 on a candidate model,
+// 0.05 on the shipped one — so the share, not a guard, is where it becomes visible.
+const copied = gate(many(100, { verdict: "text", out: "The mutex guards shared state and blocks the caller.", lang: "English", shared: 0.72 }));
+assert.equal(copied[0].M7, 1, "working-language claims that kept the draft's words are counted");
+assert.equal(copied[0].status.M7, "FALSIFIED", "and a population of them is a verdict on the model");
+const translated = gate(many(100, { verdict: "text", out: "Der Mutex schützt gemeinsamen Zustand.", lang: "German", shared: 0.11 }));
+assert.equal(translated[0].M7, 0, "a real translation of an English draft shares almost no words");
+assert.equal(translated[0].status.M7, "ok");
+assert.equal(gate(many(100, { verdict: "text", out: "x", lang: "German", shared: 0.9 }), "German")[0].status.M7, "FALSIFIED", "--working names the working language; German is then the copy, not the target");
+assert.equal(gate(many(100, { verdict: "text", out: "x", lang: "German", shared: 0.9 }))[0].M7, 0, "and rows in another language are not copies");
 assert.equal(copier.falsified, false);
 
 // Under the floor the shares print but are not verdicts — thin data must never

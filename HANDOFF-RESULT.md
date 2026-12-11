@@ -1,5 +1,5 @@
 STATE: running
-HEARTBEAT: 2026-12-11T17:32Z — Phase B complete (4/4 wire checks; defects fixed incl. settings forced-target self-cancel and the nested-span retyped hole `50a5ff2`); Phase C soak batch 1 running on final code (soak/2026-12-11T173132Z, 100 prompts/arm; first attempt stopped at 20/100 when the nesting fix landed mid-batch, restarted clean).
+HEARTBEAT: 2026-12-11T17:40Z — adversarial review of bda25ec..HEAD landed: 2 majors (both from today's forced-target change) fixed in `98f96ca`; soak batch 1 running on final code (soak/2026-12-11T173748Z) under soak-supervise.sh to 300 formulate/arm or Sunday 18:00 UTC.
 
 # HANDOFF-RESULT — pi-translator / translator-hardening soak (worker: siemens, 2026-12-11)
 
@@ -84,6 +84,7 @@ HEARTBEAT: 2026-12-11T17:32Z — Phase B complete (4/4 wire checks; defects fixe
 - `e27edcb` log rejected_raw on placeholder rejects — proves: the glyph defect above was only findable from the raw rejected answer.
 - `5d4d2ce` settings target no longer self-cancels when forced == working — proves: before 5/5 German under `"target": "English"`; after, qwen claim=English 5/5 (2/5 clean bodies), gemma 2 correct wrong-language rejects.
 - `50a5ff2` retyped bytes must live outside the restored placeholders — proves: nested spans (inline-code copy of a log line containing the bare log-line span) could silently accept a dropped quote; both nesting directions now unit-tested.
+- `98f96ca` finish the forced-target fix (review MAJOR-1/2 + m5) — proves: `/translator English` no longer drops to auto while settings target:English stays forced (one behaviour, both entry points); `target == working` polish-pins get the CJK script guard back (`forcedSkipsScriptGuard`); protected text containing a literal `⟦0⟧` no longer triggers an un-nameable reject loop, fabricated `⟦7⟧` still rejects. Unit-tested.
 
 ## Recommendation
 (pending)
@@ -98,6 +99,23 @@ HEARTBEAT: 2026-12-11T17:32Z — Phase B complete (4/4 wire checks; defects fixe
   qwen; the printed probe line makes this visible rather than silently passing.
 
 ## Open for owner (measured, deliberately not changed)
+- **Adversarial review (parallel agent, 2026-12-11) on the quote-mask/unmask/forced-target
+  range: 2 majors — both fixed same day in `98f96ca` (see Commits).** Remaining review
+  findings, accepted with reasons:
+  - *m4 content-anywhere acceptance*: a quote dropped from its sentence can be waived by the
+    same phrase appearing elsewhere in the model's own typing. Kept — the bytes do exist;
+    positional check is the documented upgrade (`shortcut:` comment at `retyped`).
+  - *m6 quote-mask coverage*: only German single-line `„…“` is masked; multi-line `„…\n…“`
+    and straight-`"…"` utterances go to the translator bare (prompt-wish-only). Kept — both
+    measured mangles were single-line `„…“`/log-line class; masking straight quotes would
+    swallow ordinary English prose in working-language drafts. Coverage is your call.
+  - *m3*: machine-triggered turns (delegation report, scheduled fire) in a young session
+    with no remembered language now spend a formulate call and can show a failure warning,
+    where they previously skipped (`no-language-evidence`). Consequence of the forced fix —
+    arguably correct (we owe the reader the forced language), flagged as new behaviour.
+  - *m4b*: for `target == working` users `wrongLanguage` rejections are newly reachable — a
+    good English answer badged “German” in the header is refused. That is forced-target
+    behaviour doing its job; if reject volume rises for you, this is the knob.
 - **wrongLanguage trusts the model's claim.** qwen under forced English claimed `English` in
   5/5 headers while 3/5 bodies were German; the guard passes because claim==target. Any
   claim-vs-body check needs either a word table (explicitly refused in the guard's comment)

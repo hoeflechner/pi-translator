@@ -396,6 +396,33 @@ async function main() {
 		}
 	});
 
+	await t("a run whose signal is already aborted never reaches the wire — a cancelled draft is not translated", async () => {
+		// Measured 2026-12-11 (real pi rpc, rpc abort): the aborted turn still ran
+		// message_end with ctx.signal ABORTED, the relay registered on a fired signal
+		// could never fire, and 5/5 cancelled turns got a full formulation delivered.
+		const log = `/tmp/pt-abort-pre-${process.pid}.jsonl`;
+		try { unlinkSync(log); } catch { /* fresh */ }
+		const saved = reply;
+		const savedSignal = ctx.signal;
+		process.env.PI_TRANSLATOR_LOG = log;
+		try {
+			reply = { stopReason: "stop", content: [{ type: "text", text: "Deutsch\nEin Spinlock wartet durch aktives Pollen der Sperre." }] };
+			const before = counts.formulate;
+			ctx.signal = AbortSignal.abort(); // already fired — addEventListener("abort") is a no-op
+			const r = await handlers.message_end({ message: { role: "assistant", stopReason: "aborted", content: [{ type: "text", text: "A spinlock waits by actively polling the loc" }] } }, ctx);
+			assert.equal(r, undefined, "nothing of a cancelled run is delivered");
+			assert.equal(counts.formulate, before, "the model is not even asked — an aborted signal must not reach the endpoint");
+			const rows = readFileSync(log, "utf-8").trim().split("\n").map((l) => JSON.parse(l));
+			const row = rows.at(-1);
+			assert.equal(row.verdict, "error", "the audit row records the cancelled call");
+			assert.equal(row.reason, "aborted");
+		} finally {
+			ctx.signal = savedSignal;
+			reply = saved;
+			delete process.env.PI_TRANSLATOR_LOG;
+		}
+	});
+
 	console.log(`pi-translator.form.test.ts: ${n} tests passed`);
 }
 main();

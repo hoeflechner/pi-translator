@@ -512,6 +512,12 @@ export function callCeilingMs(formulate: boolean): number {
 // in a multi-session host process lets one session's transient network blip
 // permanently flip every user's sessions on that model (review MEDIUM).
 async function callTranslator(ctx: any, model: any, systemPrompt: string, payload: string, reasoningUnsupported: Set<string>, timedOut: { v: boolean }, ceilingMs: number, reasoning: string, formulate: boolean): Promise<any> {
+	// An AbortSignal never re-fires "abort": a run that was already cancelled (the
+	// rpc abort measured 2026-12-11 runs message_end with ctx.signal ABORTED) would
+	// register the relay, never fire it, and deliver a translation of the truncated
+	// draft — 5/5 aborted turns shipped one, 3-5.6 s each. Check before the call,
+	// the way pi-ai itself refuses a request handed an aborted signal.
+	if (ctx.signal?.aborted) return { stopReason: "aborted", content: [] };
 	const key = `${model.provider}/${model.id}`;
 	const request = { systemPrompt, messages: [{ role: "user", timestamp: Date.now(), content: payload }] };
 	const ctrl = new AbortController();

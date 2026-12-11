@@ -20,8 +20,15 @@ import {
 } from "../pi-translator.ts";
 
 const AGENT = join(homedir(), ".pi", "agent");
-const releases = readdirSync(join(AGENT, "install", "releases")).sort();
-const piAi = join(AGENT, "install", "releases", releases[releases.length - 1], "node_modules", "@earendil-works", "pi-ai", "dist", "compat.js");
+let piAiBase;
+try {
+	const releases = readdirSync(join(AGENT, "install", "releases")).sort();
+	piAiBase = join(AGENT, "install", "releases", releases[releases.length - 1], "node_modules");
+} catch {
+	// siemens box: pi is a global npm install, no managed install/releases dir (measured 2026-12-11)
+	piAiBase = join(homedir(), ".local", "lib", "node_modules", "@earendil-works", "pi-coding-agent", "node_modules");
+}
+const piAi = join(piAiBase, "@earendil-works", "pi-ai", "dist", "compat.js");
 const { streamSimple } = await import("file:///" + piAi.replace(/\\/g, "/"));
 
 const [provider, ...rest] = (process.env.PT_MODEL || "gpustack/gemma-4-26b-a4b-it").split("/");

@@ -1,5 +1,5 @@
 STATE: running
-HEARTBEAT: 2026-12-11T17:30Z — Phase B complete (4/4 wire checks, 2 real defects fixed); Phase C soak batch 1 running (soak/2026-12-11T172926Z, 100 prompts/arm).
+HEARTBEAT: 2026-12-11T17:32Z — Phase B complete (4/4 wire checks; defects fixed incl. settings forced-target self-cancel and the nested-span retyped hole `50a5ff2`); Phase C soak batch 1 running on final code (soak/2026-12-11T173132Z, 100 prompts/arm; first attempt stopped at 20/100 when the nesting fix landed mid-batch, restarted clean).
 
 # HANDOFF-RESULT — pi-translator / translator-hardening soak (worker: siemens, 2026-12-11)
 
@@ -83,6 +83,7 @@ HEARTBEAT: 2026-12-11T17:30Z — Phase B complete (4/4 wire checks, 2 real defec
 - `c6fb026` accept normalized quote glyphs on a retype — proves: gemma's `…öffnen.“` (content byte-identical, closing glyph corrected) was rejected; final batch gemma 29/30 kept, 0 mangled.
 - `e27edcb` log rejected_raw on placeholder rejects — proves: the glyph defect above was only findable from the raw rejected answer.
 - `5d4d2ce` settings target no longer self-cancels when forced == working — proves: before 5/5 German under `"target": "English"`; after, qwen claim=English 5/5 (2/5 clean bodies), gemma 2 correct wrong-language rejects.
+- `50a5ff2` retyped bytes must live outside the restored placeholders — proves: nested spans (inline-code copy of a log line containing the bare log-line span) could silently accept a dropped quote; both nesting directions now unit-tested.
 
 ## Recommendation
 (pending)

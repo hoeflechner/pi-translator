@@ -709,7 +709,15 @@ export default function (pi: ExtensionAPI) {
 			const target = process.env.PI_TRANSLATOR_TARGET ?? s.target ?? "auto";
 			if (target === "off") enabled = false;
 			else if (target !== "auto") forced = targetName(target);
-			if (forced && forced.toLowerCase() === workingName().toLowerCase()) forced = null; // forced→working = a paid echo of the draft
+			// NO forced===working neutralisation here. It assumed the draft is in the
+			// working language, but the draft follows the QUESTION: a German question
+			// yields a German draft, and forcing English over it is exactly the point
+			// (measured 2026-12-11: "target": "English" delivered 5/5 German answers
+			// while /translator English — the same forced, set via command — worked).
+			// The formulation call happens regardless (owner policy: formulate every
+			// answer), so the shortcut saved nothing and discarded only the
+			// forced-mode guards. targetName stays operator free text.
+			if (forced) dbg(`forced target: ${forced}`);
 			targetResolved = true;
 		}
 	}

@@ -1,5 +1,5 @@
-STATE: running
-HEARTBEAT: 2026-12-11T17:40Z — adversarial review of bda25ec..HEAD landed: 2 majors (both from today's forced-target change) fixed in `98f96ca`; soak batch 1 running on final code (soak/2026-12-11T173748Z) under soak-supervise.sh to 300 formulate/arm or Sunday 18:00 UTC.
+STATE: done
+HEARTBEAT: 2026-12-11T18:25Z — soak target reached (qwen 318 / gemma 313 calls, 3 batches on final code), graded; report complete. Branch pi-worker/translator-hardening ready for owner pull; not pushed.
 
 # HANDOFF-RESULT — pi-translator / translator-hardening soak (worker: siemens, 2026-12-11)
 
@@ -69,7 +69,62 @@ HEARTBEAT: 2026-12-11T17:40Z — adversarial review of bda25ec..HEAD landed: 2 m
   refuses word-table guessing — docs comment at the function); filed under "Open for owner", **not
   changed here**.
 
-### Phase C — soak batch 1 running
+### Phase C — soak: 3 batches, all on final code (`98f96ca`), target reached 2026-12-11T18:03:16Z
+
+`soak-supervise.sh` ran `ab-cases.json` × 10 repeats, both arms parallel, until ≥ 300
+formulate calls per arm. All three `batch.log`s ended with the `LOGS` line; raw logs +
+reports committed under `soak/` (1.4 MB total, under the 5 MB rule — no gzip needed).
+
+| arm | formulate calls | delivered | noop | reject | error/none | median | p90 | max |
+|---|---|---|---|---|---|---|---|---|
+| qwen | 318 (283 model) | 268 | 35 | 15 (11 placeholders, 4 script) | 0 | 1398 ms | 3414 ms | 11598 ms |
+| gemma | 313 (288 model) | 282 | 25 | 6 (6 placeholders) | 0 | 1601 ms | 4088 ms | 5259 ms |
+
+- **No transport errors and no timeouts in 571 model calls.** All 17 rejects failed closed
+  (original delivered + warning): the repair hint was attempted on **17/17** placeholder
+  rejects and the model still dropped a span (qwen 3.9%, gemma 2.1% of model calls) —
+  `rejected_raw` shows honest losses (gemma typed the `kubectl` answer without its 3 masked
+  code spans), i.e. the guard refusing to ship a quote-lost answer, which is its job.
+- **The 4 qwen `reject/script` rows are the class-A leak the guard exists for**: all on the
+  Lucene-filter draft, reproduced live — `scriptsOf(out)=[Latin,Han]`. Introduced in 4/283
+  calls (1.4%), **delivered: 0** (M1 0.0% below).
+- Defect classes from `ab-report.py` (all three batches): lost-content 36 rows (the rig's
+  keyword check on paraphrases — e.g. "Mutex"→"gegenseitiger Ausschluss"; deliberate
+  rewordings, not losses — the delivered rows keep the content), not-german 3, paraphrase 3,
+  sie-form 1, `(realigned)` 3, SEQUENCE DRIFT 1 (report-attribution artifact: audit rows
+  carry no `case` field, so past a dropped row the case name is reconstructed by position;
+  the batch tallies above are from the rows themselves and unaffected).
+
+Audit-gate, verbatim, concatenated per arm (`node scripts/audit-gate.mjs soak/concat/<arm>.jsonl --working English`):
+
+```
+gpustack/qwen3.8-flash-next  (318 calls, 5 delivered without a parsed language)
+  M1 class-A introduced    0.0%  ok   (fail >5%, watch >2%)
+  M2 noop (did nothing)   11.0%  ok   (fail >30%)
+  M3 reject/error/none     4.7%  ok   (fail >15%)
+  M4 latency p90         3.3s  ok   (fail >60s)
+  M5 median ratio        1.25   ok   (watch >1.5)
+  M6 verbatim copied       8.6%  info   (reported, not judged)
+  M7 working-lang copy    14.9%  FALSIFIED   (fail >10%, watch >3%; --working English)
+
+gpustack/gemma-4-26b-a4b-it  (313 calls, 0 delivered without a parsed language)
+  M1 class-A introduced    0.0%  ok   (fail >5%, watch >2%)
+  M2 noop (did nothing)    8.0%  ok   (fail >30%)
+  M3 reject/error/none     1.9%  ok   (fail >15%)
+  M4 latency p90         4.1s  ok   (fail >60s)
+  M5 median ratio        1.25   ok   (watch >1.5)
+  M6 verbatim copied       7.9%  info   (reported, not judged)
+  M7 working-lang copy    31.6%  FALSIFIED   (fail >10%, watch >3%; --working English)
+```
+
+**The M7 falsification is a corpus artifact, and this is the one place the gate must not be
+read at face value.** All 40 qwen + all 89 gemma M7 hits carry an **English draft** — they are
+the 4 English-question cases (kurz-fach, liste, englischer-control, kurz-danke) where English
+*is* the right delivery and a faithful same-language formulation keeps ≥ 60% of the draft's
+words by construction. Stratified: German-draft → English-copy (the violation class the gate
+was calibrated on, docs/06) is **0/268 qwen, 0/282 gemma**. The gate needs a draft-language
+filter (or an `expect`-aware corpus) before it can run on a mixed-language case file — owner
+call, rig not touched.
 
 ## Commits
 - `9eb00d0` readRevision follows gitdir:/commondir — proves: form suite 13→14 green in a worktree (rev was null before).
@@ -87,7 +142,19 @@ HEARTBEAT: 2026-12-11T17:40Z — adversarial review of bda25ec..HEAD landed: 2 m
 - `98f96ca` finish the forced-target fix (review MAJOR-1/2 + m5) — proves: `/translator English` no longer drops to auto while settings target:English stays forced (one behaviour, both entry points); `target == working` polish-pins get the CJK script guard back (`forcedSkipsScriptGuard`); protected text containing a literal `⟦0⟧` no longer triggers an un-nameable reject loop, fabricated `⟦7⟧` still rejects. Unit-tested.
 
 ## Recommendation
-(pending)
+**Merge, after reading the M7 caveat above — the falsification is rig calibration, not model
+behaviour.** Evidence: six defects were found by measurement and fixed with before/after
+numbers (aborted turns shipped translated 5/5 → 0/5; quote mangles 2/60 → 0/60; 20/30 correct
+gemma deliveries rejected → 29/30 kept; settings forced-target path 5/5 German → claimed and
+guarded; worktree rev null → 14/14 form suite; forced==working silently dropped the script
+guard → restored, `/translator <working>` now matches the settings path). The soak then ran
+631 formulate calls / 571 model calls on final code: 0 delivered class-A leaks, 0 timeouts,
+0 transport errors; every reject traceable via `placeholders_missing`/`rejected_raw`. The open
+items (wrongLanguage claim-trust, quote-mask coverage, M7 gate calibration, m4 positional
+check) are owner design calls documented above — none blocks the merge, and none is a
+regression introduced by this branch. Gemma as the candidate translator: viable (0 errors,
+honest rejects) but slower p90 (4.1 vs 3.3 s), 400s on any reasoning level (probe-recovered),
+and more header drift — keep qwen shipped.
 
 ## Assumptions
 - Preflight leftovers (`preflight/`, `preflight-case.json`) were **not present** in the
@@ -97,6 +164,11 @@ HEARTBEAT: 2026-12-11T17:40Z — adversarial review of bda25ec..HEAD landed: 2 m
   "expect 13 passed" referred to the pre-existing 13, all of which now pass.
 - The sim's CONTROL case ([3], leaked `reasoning: high`) is now also probe-recovered on
   qwen; the printed probe line makes this visible rather than silently passing.
+- Soak supervisor inherited `DEADLINE_EPOCH` = Sunday 2026-12-13 18:00 UTC from the launching
+  shell (the deadline path was never exercised — the target path fired first at 18:03:16Z).
+- Soak batches ran against the live gpustack endpoint with the real `~/.pi/agent/models.json`
+  (read via the same loader the extension uses; never printed). `soak/concat/` is a derived
+  copy of the three batch logs for audit-gate.
 
 ## Open for owner (measured, deliberately not changed)
 - **Adversarial review (parallel agent, 2026-12-11) on the quote-mask/unmask/forced-target
@@ -123,4 +195,10 @@ HEARTBEAT: 2026-12-11T17:40Z — adversarial review of bda25ec..HEAD landed: 2 m
   (the prompt itself asks the model to keep originals in quotes). Your call.
 
 ## Not done
-(none yet)
+- **audit-gate M7 left as is** (fails on mixed-language corpora, see Phase C) — needs a
+draft-language/`expect` filter; owner call on how the gate should treat same-language cases.
+- The /tmp probe scripts (quote-check batch runs 1–5, forced-target and script-leak probes)
+are ephemeral; their final numbers are quoted in this document. `scripts/quote-check.mjs` and
+`scripts/soak-supervise.sh` are the durable parts, committed.
+- `ab-report.py` case attribution still positional (SEQUENCE DRIFT); giving audit rows a
+`case` field would need an extension schema change — left alone.

@@ -1,0 +1,7 @@
+2026-12-11T17:32:27Z qwen=0 gemma=0 target=300
+Terminated
+2026-12-11T17:37:48Z qwen=0 gemma=0 target=300
+2026-12-11T17:46:23Z qwen=102 gemma=98 target=300
+2026-12-11T17:54:08Z qwen=205 gemma=204 target=300
+2026-12-11T18:03:16Z qwen=318 gemma=313 target=300
+2026-12-11T18:03:16Z supervisor exit

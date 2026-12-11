@@ -1,0 +1,24 @@
+=== audit-gate qwen ===
+
+gpustack/qwen3.8-flash-next  (318 calls, 5 delivered without a parsed language)
+  M1 class-A introduced    0.0%  ok   (fail >5%, watch >2%)
+  M2 noop (did nothing)   11.0%  ok   (fail >30%)
+  M3 reject/error/none     4.7%  ok   (fail >15%)
+  M4 latency p90         3.3s  ok   (fail >60s)
+  M5 median ratio        1.25   ok   (watch >1.5)
+  M6 verbatim copied       8.6%  info   (reported, not judged)
+  M7 working-lang copy    14.9%  FALSIFIED   (fail >10%, watch >3%; --working English)
+
+FALSIFIED on: gpustack/qwen3.8-flash-next — the polisher model decision is open again (docs/06)
+=== audit-gate gemma ===
+
+gpustack/gemma-4-26b-a4b-it  (313 calls, 0 delivered without a parsed language)
+  M1 class-A introduced    0.0%  ok   (fail >5%, watch >2%)
+  M2 noop (did nothing)    8.0%  ok   (fail >30%)
+  M3 reject/error/none     1.9%  ok   (fail >15%)
+  M4 latency p90         4.1s  ok   (fail >60s)
+  M5 median ratio        1.25   ok   (watch >1.5)
+  M6 verbatim copied       7.9%  info   (reported, not judged)
+  M7 working-lang copy    31.6%  FALSIFIED   (fail >10%, watch >3%; --working English)
+
+FALSIFIED on: gpustack/gemma-4-26b-a4b-it — the polisher model decision is open again (docs/06)

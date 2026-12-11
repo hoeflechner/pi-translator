@@ -1,0 +1,14 @@
+[
+ {
+  "arm": "qwen",
+  "model": "gpustack/qwen3.8-flash-next",
+  "repeats": 10,
+  "cases": 10
+ },
+ {
+  "arm": "gemma",
+  "model": "gpustack/gemma-4-26b-a4b-it",
+  "repeats": 10,
+  "cases": 10
+ }
+]

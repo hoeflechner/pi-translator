@@ -1,0 +1,195 @@
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 226 → 260 chars)
+[pi-translator] context: 1 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 427 → 679 chars)
+[pi-translator] context: 2 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 428 → 537 chars)
+[pi-translator] context: 3 message(s) restored to working language for the model
+[pi-translator] context: 3 message(s) restored to working language for the model
+[pi-translator] context: 3 message(s) restored to working language for the model
+[pi-translator] context: 3 message(s) restored to working language for the model
+[pi-translator] context: 3 message(s) restored to working language for the model
+[pi-translator] translation rejected by the placeholders guard (gpustack/gemma-4-26b-a4b-it) — delivering original answer
+[pi-translator] context: 3 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 137 → 191 chars)
+[pi-translator] context: 4 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 239 → 323 chars)
+[pi-translator] context: 5 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 193 → 279 chars)
+[pi-translator] context: 6 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 413 → 668 chars)
+[pi-translator] context: 7 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 421 → 516 chars)
+[pi-translator] context: 8 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 218 → 264 chars)
+[pi-translator] context: 9 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 298 → 437 chars)
+[pi-translator] context: 10 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 500 → 720 chars)
+[pi-translator] context: 11 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 1053 → 1479 chars)
+[pi-translator] context: 12 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 216 → 234 chars)
+[pi-translator] context: 13 message(s) restored to working language for the model
+[pi-translator] reply: formulation changed nothing (polisher did nothing)
+[pi-translator] context: 13 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 252 → 321 chars)
+[pi-translator] context: 14 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 178 → 301 chars)
+[pi-translator] context: 15 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 371 → 633 chars)
+[pi-translator] context: 16 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 381 → 432 chars)
+[pi-translator] context: 17 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 213 → 278 chars)
+[pi-translator] context: 18 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 301 → 407 chars)
+[pi-translator] context: 19 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 508 → 614 chars)
+[pi-translator] context: 20 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 1009 → 1399 chars)
+[pi-translator] context: 21 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 238 → 250 chars)
+[pi-translator] context: 22 message(s) restored to working language for the model
+[pi-translator] reply: formulation changed nothing (polisher did nothing)
+[pi-translator] context: 22 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 217 → 260 chars)
+[pi-translator] context: 23 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 173 → 176 chars)
+[pi-translator] context: 24 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 395 → 635 chars)
+[pi-translator] context: 25 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 339 → 402 chars)
+[pi-translator] context: 26 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 225 → 227 chars)
+[pi-translator] context: 27 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 258 → 401 chars)
+[pi-translator] context: 28 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 434 → 547 chars)
+[pi-translator] context: 29 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 954 → 1263 chars)
+[pi-translator] context: 30 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 212 → 208 chars)
+[pi-translator] context: 31 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 37 → 47 chars)
+[pi-translator] context: 32 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 167 → 179 chars)
+[pi-translator] context: 33 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 166 → 242 chars)
+[pi-translator] context: 34 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 398 → 634 chars)
+[pi-translator] context: 35 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 367 → 413 chars)
+[pi-translator] context: 36 message(s) restored to working language for the model
+[pi-translator] reply: formulation changed nothing (polisher did nothing)
+[pi-translator] context: 36 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 270 → 377 chars)
+[pi-translator] context: 37 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 471 → 554 chars)
+[pi-translator] context: 38 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 911 → 1417 chars)
+[pi-translator] context: 39 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 223 → 235 chars)
+[pi-translator] context: 40 message(s) restored to working language for the model
+[pi-translator] reply: formulation changed nothing (polisher did nothing)
+[pi-translator] context: 40 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 210 → 248 chars)
+[pi-translator] context: 41 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 164 → 219 chars)
+[pi-translator] context: 42 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 387 → 674 chars)
+[pi-translator] context: 43 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 331 → 391 chars)
+[pi-translator] context: 44 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 206 → 215 chars)
+[pi-translator] context: 45 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 286 → 412 chars)
+[pi-translator] context: 46 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 463 → 581 chars)
+[pi-translator] context: 47 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 961 → 1364 chars)
+[pi-translator] context: 48 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 243 → 246 chars)
+[pi-translator] context: 49 message(s) restored to working language for the model
+[pi-translator] reply: formulation changed nothing (polisher did nothing)
+[pi-translator] context: 49 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 222 → 261 chars)
+[pi-translator] context: 50 message(s) restored to working language for the model
+[pi-translator] reply: formulation changed nothing (polisher did nothing)
+[pi-translator] context: 50 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 382 → 637 chars)
+[pi-translator] context: 51 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 378 → 510 chars)
+[pi-translator] context: 52 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 192 → 218 chars)
+[pi-translator] context: 53 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 276 → 366 chars)
+[pi-translator] context: 54 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 486 → 577 chars)
+[pi-translator] context: 55 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 936 → 1374 chars)
+[pi-translator] context: 56 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 229 → 237 chars)
+[pi-translator] context: 57 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 269 → 277 chars)
+[pi-translator] context: 58 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 188 → 224 chars)
+[pi-translator] context: 59 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 155 → 222 chars)
+[pi-translator] context: 60 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 378 → 637 chars)
+[pi-translator] context: 61 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 360 → 407 chars)
+[pi-translator] context: 62 message(s) restored to working language for the model
+[pi-translator] reply: formulation changed nothing (polisher did nothing)
+[pi-translator] context: 62 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 249 → 367 chars)
+[pi-translator] context: 63 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 435 → 722 chars)
+[pi-translator] context: 64 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 943 → 1393 chars)
+[pi-translator] context: 65 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 240 → 236 chars)
+[pi-translator] context: 66 message(s) restored to working language for the model
+[pi-translator] reply: formulation changed nothing (polisher did nothing)
+[pi-translator] context: 66 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 177 → 163 chars)
+[pi-translator] context: 67 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 189 → 191 chars)
+[pi-translator] context: 68 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 410 → 700 chars)
+[pi-translator] context: 69 message(s) restored to working language for the model
+[pi-translator] translation rejected by the placeholders guard (gpustack/gemma-4-26b-a4b-it) — delivering original answer
+[pi-translator] context: 69 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 212 → 253 chars)
+[pi-translator] context: 70 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 258 → 357 chars)
+[pi-translator] context: 71 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 521 → 624 chars)
+[pi-translator] context: 72 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 981 → 1124 chars)
+[pi-translator] context: 73 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 216 → 217 chars)
+[pi-translator] context: 74 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 48 → 53 chars)
+[pi-translator] context: 75 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 178 → 217 chars)
+[pi-translator] context: 76 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 149 → 192 chars)
+[pi-translator] context: 77 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 425 → 627 chars)
+[pi-translator] context: 78 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 362 → 415 chars)
+[pi-translator] context: 79 message(s) restored to working language for the model
+[pi-translator] reply: formulation changed nothing (polisher did nothing)
+[pi-translator] context: 79 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 293 → 370 chars)
+[pi-translator] context: 80 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 487 → 629 chars)
+[pi-translator] context: 81 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 984 → 1384 chars)
+[pi-translator] context: 82 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 197 → 209 chars)
+[pi-translator] context: 83 message(s) restored to working language for the model
+[pi-translator] reply: formulation changed nothing (polisher did nothing)
+[pi-translator] context: 83 message(s) restored to working language for the model
+[pi-translator] reply formulated (inferred from question via gpustack/gemma-4-26b-a4b-it, 169 → 163 chars)

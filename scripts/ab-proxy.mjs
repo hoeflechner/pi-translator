@@ -20,6 +20,11 @@ const UP = new URL(process.env.PT_UPSTREAM ?? "https://gpustack.access.sharc.sie
 const MODELS = process.env.PT_MODELS ?? `${homedir()}/.pi/agent/models.json`;
 const REWRITE = process.env.PT_MODEL_REWRITE ? JSON.parse(process.env.PT_MODEL_REWRITE) : null; // {"sent":"real"}
 const KEY = process.env.PT_KEY ?? JSON.parse(readFileSync(MODELS.replace(/^~(?=\/|$)/, homedir()), "utf8")).providers[UP.hostname.split(".")[0]].apiKey;
+// Phase-B timeout probe: accept then stall the calls matching this regex (the
+// translate direction carries "USER REQUEST"), never forwarding them. With
+// PT_STALL_MS above the 25 s ceiling, only pi-ai's own timeoutMs can end the call.
+const STALL_MS = process.env.PT_STALL_MS ? Number(process.env.PT_STALL_MS) : 0;
+const STALL_MATCH = process.env.PT_STALL_MATCH ? new RegExp(process.env.PT_STALL_MATCH) : /USER REQUEST/;
 const LOG = process.argv[2];
 if (!LOG) {
 	console.log("usage: node scripts/ab-proxy.mjs <log.jsonl>");
@@ -36,6 +41,19 @@ http
 			try { sent = JSON.parse(body); } catch {}
 			let wire = body;
 			for (const [from, to] of Object.entries(REWRITE ?? {})) wire = wire.split(`"${from}"`).join(`"${to}"`);
+			if (STALL_MS && STALL_MATCH.test(body)) {
+				let closed = false;
+				res.on("close", () => {
+					closed = true; // the client gave up before STALL_MS — the wire fact the timeout check records
+					appendFileSync(LOG, JSON.stringify({ ms: Date.now() - t0, model: sent.model, kind: "STALL", stalled: true, status: "client-abandoned" }) + "\n");
+				});
+				setTimeout(() => {
+					if (closed) return;
+					appendFileSync(LOG, JSON.stringify({ ms: Date.now() - t0, model: sent.model, kind: "STALL", stalled: true, status: "served-502" }) + "\n");
+					try { res.writeHead(502).end("{}"); } catch {}
+				}, STALL_MS);
+				return;
+			}
 			const up = https.request(
 				{
 					hostname: UP.hostname,

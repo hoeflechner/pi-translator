@@ -45,7 +45,7 @@ async function runArm(name, model) {
 			"-e", resolve(ext), // absolute: the child must not resolve it against its own cwd
 		],
 		{
-			shell: true, stdio: ["pipe", "pipe", "ignore"], cwd: process.cwd(),
+			shell: true, stdio: ["pipe", "pipe", "pipe"], cwd: process.cwd(),
 			env: { ...process.env, PI_TRANSLATOR_MODEL: model, PI_TRANSLATOR_LOG: log, PI_TRANSLATOR_DEBUG: "1" },
 		},
 	);

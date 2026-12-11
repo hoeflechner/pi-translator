@@ -1,0 +1,62 @@
+[
+  {
+    "name": "kurz-fach",
+    "prompt": "Was ist ein Mutex? Antworte in genau einem Satz.",
+    "expect": "German",
+    "must_contain": ["[Mm]utex"]
+  },
+  {
+    "name": "code-dominant",
+    "prompt": "Zeig mir eine Python-Funktion csv_summe(path, spalte), die eine CSV einliest und die Summe dieser Spalte zurückgibt. Bitte Code zeigen.",
+    "expect": "German",
+    "must_contain": ["csv_summe", "import csv"]
+  },
+  {
+    "name": "placeholders",
+    "prompt": "Wofür stehen in Polarion die Feldwerte `p_component:p_att` und der Typ `idl_task`? Kurz in zwei Sätzen.",
+    "expect": "German",
+    "must_contain": ["p_component:p_att", "idl_task"]
+  },
+  {
+    "name": "windows-path",
+    "prompt": "Welche Datei enthält den Translator-Code: C:\\Users\\atw11em8\\git\\pi-translator\\pi-translator.ts oder ~/git/pi-translator/README.md? Ein Satz.",
+    "expect": "German",
+    "must_contain": ["pi-translator\\.ts|README"]
+  },
+  {
+    "name": "lockere-erklaerung",
+    "prompt": "Erklär mir locker in zwei Sätzen, was ein git rebase macht.",
+    "expect": "German",
+    "must_contain": ["rebase"]
+  },
+  {
+    "name": "liste",
+    "prompt": "Nenne drei Unterschiede zwischen TCP und UDP als Stichpunkte.",
+    "expect": "German",
+    "must_contain": ["TCP|UDP"]
+  },
+  {
+    "name": "lang-150",
+    "prompt": "Erkläre ausführlich in etwa 150 Wörtern, was Lock-Management in verteilten Systemen schwierig macht.",
+    "expect": "German",
+    "must_contain": ["[Ll]ock-[Mm]anagement|verteilten Systemen"]
+  },
+  {
+    "name": "englischer-control",
+    "prompt": "What does kubectl rollout undo do? Answer in one sentence.",
+    "expect": "English",
+    "must_contain": ["rollout undo"]
+  },
+  {
+    "name": "kurz-danke",
+    "prompt": "ok danke",
+    "expect": "German",
+    "must_contain": ["[Ww]gern|Gern geschehen|melde dich|bitte|jederzeit"]
+  },
+  {
+    "name": "umlaute-anfuehrung",
+    "prompt": "Heißt es in deutschen Texten „du“ oder „Sie“? Antworte in genau einem Satz, und verwendete die Wörter Größe, weiß und daß.",
+    "expect": "German",
+    "must_contain": ["Gr[oö][ßs]e|du|Sie"]
+  }
+]

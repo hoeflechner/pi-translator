@@ -60,20 +60,34 @@ async function call(systemPrompt, payload, { reasoning, maxTokens }) {
 	const request = { systemPrompt, messages: [{ role: "user", timestamp: Date.now(), content: payload }] };
 	const ctrl = new AbortController();
 	const timer = setTimeout(() => ctrl.abort(), maxTokens === TRANSLATE_MAX_TOKENS ? CALL_CEILING : FORMULATE_CEILING);
-	const opts = { signal: ctrl.signal, maxTokens, apiKey: cfg.apiKey };
-	if (SAMPLER) { opts.samplingParams = SAMPLER; opts.temperature = SAMPLER.temperature; }
-	if (reasoning) opts.reasoning = reasoning;
-	const t0 = Date.now();
-	try {
-		const out = await streamSimple(model, request, opts).result();
-		const text = (out.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim();
-		const reasoningText = (out.content || []).filter((b) => b.type === "thinking").map((b) => b.thinking).join("");
-		return { text, reasoningText, ms: Date.now() - t0, stop: out.stopReason, err: out.errorMessage || null };
-	} catch (e) {
-		return { text: "", reasoningText: "", ms: Date.now() - t0, stop: null, err: String(e && e.message || e).slice(0, 90) };
-	} finally {
-		clearTimeout(timer);
+	const once = async (lvl) => {
+		const opts = { signal: ctrl.signal, maxTokens, apiKey: cfg.apiKey };
+		if (SAMPLER) { opts.samplingParams = SAMPLER; opts.temperature = SAMPLER.temperature; }
+		if (lvl) opts.reasoning = lvl;
+		const t0 = Date.now();
+		try {
+			const out = await streamSimple(model, request, opts).result();
+			const text = (out.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim();
+			const reasoningText = (out.content || []).filter((b) => b.type === "thinking").map((b) => b.thinking).join("");
+			return { text, reasoningText, ms: Date.now() - t0, stop: out.stopReason, err: out.errorMessage || null };
+		} catch (e) {
+			return { text: "", reasoningText: "", ms: Date.now() - t0, stop: null, err: String(e && e.message || e).slice(0, 90) };
+		} finally {
+			if (!lvl) clearTimeout(timer); // the probe may still run on the same ceiling
+		}
+	};
+	let r = await once(reasoning);
+	// Mirror the extension's probe (callTranslator): retry WITHOUT the level only when
+	// one was asked for and the answer came back empty/error. Measured 2026-12-11: the
+	// qwen endpoint answers 400 "Unexpected reasoning effort minimal. Supported: xhigh,
+	// medium, low" — without this the sim blames the model for a harness-side rejection.
+	if (reasoning && !r.text) {
+		console.log(`      [probe] empty/error with reasoning="${reasoning}" (err=${r.err || "none"}) — retrying once WITHOUT the level, as the extension does`);
+		r = await once(null);
+		if (r.text && !r.err) console.log(`      [probe] recovered without the level — this model rejects reasoning="${reasoning}" (extension would set reasoningUnsupported)`);
 	}
+	clearTimeout(timer);
+	return r;
 }
 
 console.log(`pi-ai ${piAi}`);

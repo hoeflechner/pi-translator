@@ -197,12 +197,13 @@ export function unmaskProtected(text: string, spans: string[]): { ok: boolean; t
 		seen[i]++;
 		return spans[i];
 	});
-	// The placeholder's own bytes, or the same content retyped without a markdown
-	// wrapper (measured 2026-12-11: gemma retyped `> warning: …` from the question as
-	// a bare line — the quote rule protects the material, the backticks/`> ` are
+	// The placeholder's own bytes, or the same content retyped without its markdown or
+	// quotation-mark wrappers (measured 2026-12-11: gemma retyped `> warning: …` as a
+	// bare line, and a „…" span with the proper closing glyph " — content byte-identical,
+	// wrapper normalized; the quote rule protects the material, the wrappers are
 	// formatting the model may render; the >= 8 floor keeps a wrapper-only span from
 	// stripping to "" and accepting anything).
-	const stripWrapper = (s: string) => s.replace(/^`+|`+$/g, "").replace(/^>[ \t]?/, "").trim();
+	const stripWrapper = (s: string) => s.replace(/^`+|`+$/g, "").replace(/^>[ \t]?/, "").replace(/^[\s„“”"']+|[\s„“”"']+$/g, "");
 	const retyped = (i: number) => {
 		if (seen[i] !== 0 || !spans[i]) return false;
 		if (out.includes(spans[i])) return true;

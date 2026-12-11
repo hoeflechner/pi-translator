@@ -445,6 +445,24 @@ const FORMULATE_TIMEOUT_MS = 300000;
 // 9-15 s but COPY the draft (ratio 1.00) instead of re-deriving it. So the level
 // is the polish knob — and it belongs to the endpoint, not to us.
 const FORMULATE_REASONING = "";
+// Same reasoning for the formulation call as an operator knob, for endpoints
+// whose OWN default is a thinking model: measured 2026-12-11 on a locally served
+// gemma-4-26b-a4b-it (PolyStrata), a request that names no level spent 1650 chars
+// of reasoning and returned content="", so a formulation call silently got nothing.
+// Empty (the default) keeps sending no level and leaves it to the endpoint — the
+// reasoning above stays true; this only lets one endpoint be pinned without
+// hard-coding a level every other endpoint has to survive.
+function formulateReasoning(): string {
+	return process.env.PI_TRANSLATOR_FORMULATE_REASONING ?? FORMULATE_REASONING;
+}
+// Output ceiling per call, so the endpoint cannot spend the model row's chat-sized
+// budget on one translation: pi passes Model.maxTokens, and the local gemma row
+// allows 32 000 — eight minutes at the measured 66 tok/s decode, against a 25 s
+// call ceiling (~1.6k tokens reachable) and a 5 min formulate ceiling (~11 s per
+// 1000 chars measured ⇒ ~7k).  Both caps sit above what the call can finish in
+// its own timeout, so they only ever stop a runaway, never truncate an answer.
+const TRANSLATE_MAX_TOKENS = 2048;
+const FORMULATE_MAX_TOKENS = 8192;
 /** Read per call, not at module load: lets a test drive the timeout path
  *  without waiting for the real ceiling. */
 export function callCeilingMs(formulate: boolean): number {
@@ -459,7 +477,7 @@ export function callCeilingMs(formulate: boolean): number {
 // The probe Set is PER SESSION (factory scope, passed in): a module-scoped Set
 // in a multi-session host process lets one session's transient network blip
 // permanently flip every user's sessions on that model (review MEDIUM).
-async function callTranslator(ctx: any, model: any, systemPrompt: string, payload: string, reasoningUnsupported: Set<string>, timedOut: { v: boolean }, ceilingMs: number, reasoning: string): Promise<any> {
+async function callTranslator(ctx: any, model: any, systemPrompt: string, payload: string, reasoningUnsupported: Set<string>, timedOut: { v: boolean }, ceilingMs: number, reasoning: string, formulate: boolean): Promise<any> {
 	const key = `${model.provider}/${model.id}`;
 	const request = { systemPrompt, messages: [{ role: "user", timestamp: Date.now(), content: payload }] };
 	const ctrl = new AbortController();
@@ -469,7 +487,7 @@ async function callTranslator(ctx: any, model: any, systemPrompt: string, payloa
 	}, ceilingMs);
 	const relay = () => ctrl.abort();
 	ctx.signal?.addEventListener?.("abort", relay);
-	const opts: any = { signal: ctrl.signal };
+	const opts: any = { signal: ctrl.signal, maxTokens: formulate ? FORMULATE_MAX_TOKENS : TRANSLATE_MAX_TOKENS };
 	if (reasoning && !reasoningUnsupported.has(key)) opts.reasoning = reasoning;
 	try {
 		const out = await ctx.modelRegistry.streamSimple(model, request, opts).result();
@@ -479,7 +497,7 @@ async function callTranslator(ctx: any, model: any, systemPrompt: string, payloa
 		// second call, not a probe.
 		if (!reasoning || text || reasoningUnsupported.has(key)) return out;
 		reasoningUnsupported.add(key);
-		return await ctx.modelRegistry.streamSimple(model, request, { signal: ctrl.signal }).result();
+		return await ctx.modelRegistry.streamSimple(model, request, { signal: ctrl.signal, maxTokens: opts.maxTokens }).result();
 	} finally {
 		clearTimeout(timer);
 		ctx.signal?.removeEventListener?.("abort", relay);
@@ -496,7 +514,7 @@ async function translateOnce(
 	timedOut: { v: boolean },
 ): Promise<Attempt> {
 	try {
-		const out = await callTranslator(ctx, model, systemPrompt, payload, reasoningUnsupported, timedOut, callCeilingMs(!!guards.header), guards.header ? FORMULATE_REASONING : "minimal");
+		const out = await callTranslator(ctx, model, systemPrompt, payload, reasoningUnsupported, timedOut, callCeilingMs(!!guards.header), guards.header ? formulateReasoning() : "minimal", !!guards.header);
 		if (out.stopReason === "error") return { kind: "error", why: timedOut.v ? "timeout" : "transport" };
 		const raw = (out.content as any[])
 			.filter((b) => b.type === "text")

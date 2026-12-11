@@ -53,6 +53,8 @@ async function main() {
 
 	const calls: string[] = [];
 	const seenOpts: any[] = [];
+	// everything that left the extension: the request as pi would receive it, plus opts
+	const wire: { req: any; opts: any }[] = [];
 	const counts = { formulate: 0, prompt: 0, reply: 0, form: 0 };
 	// Formulate mode answers "<language>\n<text>" — the header must never reach the user.
 	const DE_REPLY = { stopReason: "stop", content: [{ type: "text", text: "German\nKurz gesagt: Das Depot soll Dividenden verbuchen." }] };
@@ -69,6 +71,7 @@ async function main() {
 			streamSimple: (_m: any, req: any, opts?: any) => ({
 				result: async () => {
 					const payload = req.messages[0].content as string;
+					wire.push({ req, opts });
 					if (String(req.systemPrompt).includes("final formulation layer")) { counts.formulate++; seenOpts.push(opts); return reply; }
 					calls.push(payload.slice(0, 30));
 					if (payload.startsWith("USER REQUEST:")) { counts.prompt++; return EN_PROMPT; }
@@ -333,6 +336,23 @@ async function main() {
 		const before = counts.prompt;
 		await handlers.context({ messages: [{ ...summary }] }, ctx); // pi hands a fresh clone every request
 		assert.equal(counts.prompt, before, "cached by text digest — not re-translated per request");
+	});
+
+	await t("every call leaves with a system prompt and an output cap on the wire", async () => {
+		// Measured 2026-12-11: a harness that imported pi-ai's INNER module
+		// (dist/api/openai-completions.js) dropped context.systemPrompt silently — no
+		// error, just an answer with no instructions — and the session that read it
+		// blamed the gateway. The one thing that keeps that class of bug visible here
+		// is asserting what the extension actually hands pi, not just what it renders.
+		const f = wire.filter((w) => String(w.req.systemPrompt).includes("final formulation layer")).at(-1);
+		assert.ok(f?.req.systemPrompt?.length > 200, "formulate goes out with its system prompt, not an empty one");
+		assert.equal(f.req.messages.length, 1, "one user message: the QUESTION+DRAFT payload");
+		assert.equal(f.req.messages[0].role, "user");
+		assert.equal(f.opts.maxTokens, 8192, "formulate capped at FORMULATE_MAX_TOKENS — pi would otherwise pass the model row's 32k");
+		const s = wire.filter((w) => !String(w.req.systemPrompt).includes("final formulation layer")).at(-1);
+		assert.ok(s?.req.systemPrompt?.length > 100, "the translate-direction call carries its system prompt too");
+		assert.equal(s.opts.maxTokens, 2048, "translate capped at TRANSLATE_MAX_TOKENS");
+		assert.equal(s.opts.reasoning, "minimal", "translate asks for the lowest level (formulate deliberately asks for none)");
 	});
 
 	console.log(`pi-translator.form.test.ts: ${n} tests passed`);

@@ -3,7 +3,7 @@
  * runtime. Run: node --experimental-strip-types pi-translator.test.ts
  */
 import assert from "node:assert/strict";
-import { proseOnly, scriptsOf, scriptGuardOk, lengthOk, renderAppend, buildPromptTranslatePrompt, workingGuideline, withReminder, maskProtected, unmaskProtected, differsFromSource, replaceText, buildFormulatePrompt, parseLanguageName, canonicalLangName, splitLanguageHeader, normText, ratioOf, callCeilingMs, sharedWordShare, wrongLanguage } from "./pi-translator.ts";
+import { proseOnly, scriptsOf, scriptGuardOk, lengthOk, renderAppend, buildPromptTranslatePrompt, workingGuideline, withReminder, maskProtected, unmaskProtected, differsFromSource, replaceText, buildFormulatePrompt, parseLanguageName, canonicalLangName, splitLanguageHeader, normText, ratioOf, callCeilingMs, sharedWordShare, wrongLanguage, forcedSkipsScriptGuard } from "./pi-translator.ts";
 
 let n = 0;
 const t = (name: string, fn: () => void) => {
@@ -192,6 +192,17 @@ t("quoted material — blockquote lines, log lines, „…“ utterances — is 
 	const nestSpans = ["`2026-12-11 09:14:02 ERROR [spc-04] watchdog timeout after 2500 ms`", "2026-12-11 09:14:02 ERROR [spc-04] watchdog timeout after 2500 ms"];
 	assert.deepEqual(unmaskProtected("die Zeile ⟦0⟧ war es", nestSpans).missing, [1], "⟦1⟧ dropped — its bytes live only inside the restored ⟦0⟧, not in the model's own typing");
 	assert.ok(unmaskProtected("die Zeile ⟦0⟧ — 2026-12-11 09:14:02 ERROR [spc-04] watchdog timeout after 2500 ms, zweimal", nestSpans).ok, "typed outside the restored region too — present");
+	// review 2026-12-11 m5: protected content that LEGITIMATELY contains a placeholder-
+	// looking string (any answer about this extension quotes ⟦0⟧) must not read as a leftover
+	{
+		const ph = unmaskProtected("Der Platzhalter ist ⟦0⟧ und dann ⟦1⟧", ["`⟦0⟧`", "`ls`"]);
+		assert.ok(ph.ok, `restored protected text containing ⟦0⟧ is not a leftover (${JSON.stringify(ph)})`);
+		assert.equal(unmaskProtected("⟦0⟧ und ⟦1⟧ und noch ⟦7⟧", ["`a`", "`b`"]).ok, false, "a fabricated out-of-range placeholder in the model's own typing still rejects");
+	}
+	// review 2026-12-11 MAJOR-2: the forced-mode script relaxation is for foreign targets only
+	assert.equal(forcedSkipsScriptGuard("English", "English"), false, "target==working is a polish-pin — the CJK leak guard stays on");
+	assert.equal(forcedSkipsScriptGuard("Deutsch", "English"), true, "foreign target may legitimately ship a new script");
+	assert.equal(forcedSkipsScriptGuard(null, "English"), false);
 });
 
 /* F2 prompt-translation template (§05) */

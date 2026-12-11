@@ -215,9 +215,12 @@ export function unmaskProtected(text: string, spans: string[]): { ok: boolean; t
 		if (seen[i] !== 0 || !spans[i]) return false;
 		if (typed.includes(spans[i])) return true;
 		const bare = stripWrapper(spans[i]);
+		// shortcut: content-anywhere — a phrase dropped from its own sentence can be
+		// waived by a coincidental identical phrase elsewhere in the model's typing
+		// (review m4); upgrade to a positional check only if that class is ever measured.
 		return bare.length >= 8 && typed.includes(bare);
 	};
-	const ok = seen.every((n, i) => n === 1 || retyped(i)) && !/⟦\d+⟧/.test(out);
+	const ok = seen.every((n, i) => n === 1 || retyped(i)) && !/⟦\d+⟧/.test(typed); // typed, not out: protected content that LEGITIMATELY contains a ⟦0⟧ (any answer about this extension) restored into out and caused an un-nameable reject loop (review 2026-12-11, m5)
 	return { ok, text: ok ? out.replaceAll("\u0000", "") : text, missing: seen.map((n, i) => (n === 0 && !retyped(i) ? i : -1)).filter((i) => i >= 0), dups: seen.map((n, i) => (n > 1 ? i : -1)).filter((i) => i >= 0) };
 }
 
@@ -311,6 +314,15 @@ export type LangVerdict = { kind: "working" } | { kind: "lang"; name: string } |
 export function canonicalLangName(raw: string): string {
 	const t = String(raw ?? "").trim();
 	return TARGET_LOOKUP[t.toLowerCase()] ?? t;
+}
+
+/** The script guard's forced-mode relaxation is for FOREIGN targets only — a
+ *  target whose legitimate script QUESTION ∪ DRAFT never licenses (forced
+ *  Japanese on a Latin prompt). target == working language is a polish-pin and
+ *  keeps the leak guard on (adversarial review 2026-12-11, MAJOR-2: `!!forced`
+ *  let a settings target:English silently ship the class-A CJK leak). */
+export function forcedSkipsScriptGuard(forced: string | null, workingName: string): boolean {
+	return !!forced && canonicalLangName(forced).toLowerCase() !== canonicalLangName(workingName).toLowerCase();
 }
 
 /** Parse a one-word language answer. Strict on purpose: a chatty answer ("This
@@ -826,8 +838,11 @@ export default function (pi: ExtensionAPI) {
 			} else if (a !== "status" && raw) {
 				enabled = true;
 				forced = targetName(raw);
-				if (forced && forced.toLowerCase() === workingName().toLowerCase()) forced = null; // see ensureSettings
-
+				// NO forced===working nulling here either — it existed only in this
+				// handler and ensureSettings, and ensureSettings' copy was removed
+				// (adversarial review 2026-12-11, MAJOR-1: `/translator English` silently
+				// dropped to auto while settings target:English stayed forced — same
+				// intent, opposite behaviour by entry point).
 			}
 			const appends = Object.keys(settings?.promptAppend ?? {});
 			const translator = resolveTranslator(ctx);
@@ -925,7 +940,7 @@ export default function (pi: ExtensionAPI) {
 		const questionHasLanguage = proseOnly(lastUserPrompt).length >= 3;
 		const target = forced ?? (questionHasLanguage ? null : lastLang);
 		const systemPrompt = buildFormulatePrompt(renderAppend(settings?.promptAppend), target);
-		const attempt = await translateWithRetry(ctx, translator, systemPrompt, draft, { question: lastUserPrompt, draft, spans: [], rejectNone: true, skipScript: !!forced, skipDiffers: true, header: true, targetName: target }, "reply");
+		const attempt = await translateWithRetry(ctx, translator, systemPrompt, draft, { question: lastUserPrompt, draft, spans: [], rejectNone: true, skipScript: forcedSkipsScriptGuard(forced, workingName()), skipDiffers: true, header: true, targetName: target }, "reply");
 		if (failed(attempt)) {
 			// pi is tearing the run down when its own signal aborts us: a warning about a
 			// translation the user just cancelled is noise, the audit row is enough.

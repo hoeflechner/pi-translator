@@ -14,7 +14,16 @@ if (!log || !casesFile) {
 	console.log("usage: node scripts/quote-check.mjs <arm.jsonl> <cases.json>");
 	process.exit(2);
 }
-const cases = JSON.parse(readFileSync(casesFile, "utf8")).filter((c) => c.must_preserve?.length && c.fingerprint);
+const declared = JSON.parse(readFileSync(casesFile, "utf8")).filter((c) => c.must_preserve?.length);
+if (!declared.length) {
+	// Not the same thing as inspecting nothing and calling it clean: a corpus of ordinary
+	// questions (corpus/real-cases.json, harvested 2026-12-14) asks for nothing verbatim,
+	// so there is no verdict to give. Stated as n/a and 0, so it can be run over any corpus;
+	// the case below, where the corpus DOES ask and we still inspect nothing, stays fatal.
+	console.log(`quote-check: n/a — no case in ${casesFile} declares must_preserve (nothing verbatim was asked for; this is not a pass)`);
+	process.exit(0);
+}
+const cases = declared.filter((c) => c.fingerprint);
 if (!cases.length) {
 	// Measured 2026-12-14: `scripts/quotes-only.json` — the file added to prove the
 	// masking works — carried `must_preserve` on all three cases and `fingerprint` on

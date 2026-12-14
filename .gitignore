@@ -2,3 +2,4 @@
 # holds the full in+out of every translation call - never commit it
 auditlog/*
 !auditlog/.gitkeep
+corpus/

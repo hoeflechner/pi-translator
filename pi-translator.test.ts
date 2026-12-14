@@ -3,7 +3,7 @@
  * runtime. Run: node --experimental-strip-types pi-translator.test.ts
  */
 import assert from "node:assert/strict";
-import { proseOnly, scriptsOf, scriptGuardOk, lengthOk, renderAppend, buildPromptTranslatePrompt, workingGuideline, withReminder, maskProtected, unmaskProtected, differsFromSource, replaceText, buildFormulatePrompt, parseLanguageName, canonicalLangName, splitLanguageHeader, normText, ratioOf, callCeilingMs, sharedWordShare, wrongLanguage, forcedSkipsScriptGuard } from "./pi-translator.ts";
+import { proseOnly, scriptsOf, scriptGuardOk, lengthOk, renderAppend, buildPromptTranslatePrompt, workingGuideline, withReminder, maskProtected, unmaskProtected, differsFromSource, replaceText, buildFormulatePrompt, parseLanguageName, canonicalLangName, splitLanguageHeader, normText, ratioOf, callCeilingMs, sharedWordShare, wrongLanguage, forcedSkipsScriptGuard, translateReasoning } from "./pi-translator.ts";
 
 let n = 0;
 const t = (name: string, fn: () => void) => {
@@ -103,6 +103,18 @@ t("formulate prompt: infer target from the QUESTION, or take an explicit one", (
 	const fixed = buildFormulatePrompt("", "Deutsch");
 	assert.ok(/Write the final answer in Deutsch\./.test(fixed), "an explicit target (forced or remembered) is stated, not inferred");
 	assert.ok(!/language the QUESTION is written in/i.test(fixed), "and the inference line is gone, not both");
+});
+
+t("the translate direction asks for a level that survives its own endpoint", () => {
+	// "minimal" was the value for a year and every one of those requests was a 400 on the
+	// model we ship as translator — the probe then retried with no level, which on that
+	// endpoint means thinking: 7064 reasoning chars, 14.1 s for a 600-char payload.
+	assert.equal(translateReasoning(), "low", "default is a level both gpustack endpoints accept and answer");
+	process.env.PI_TRANSLATOR_TRANSLATE_REASONING = "";
+	assert.equal(translateReasoning(), "", "an endpoint that wants no level named can be pinned to silence (the siemens gateway class)");
+	process.env.PI_TRANSLATOR_TRANSLATE_REASONING = "none";
+	assert.equal(translateReasoning(), "none", "and any other accepted name is pass-through, not a lookup we can get wrong");
+	delete process.env.PI_TRANSLATOR_TRANSLATE_REASONING;
 });
 
 t("formulate prompt: re-derive, invent nothing, header, no monologue", () => {

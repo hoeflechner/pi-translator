@@ -286,7 +286,7 @@ async function main() {
 		const s = wire.filter((w) => !String(w.req.systemPrompt).includes("final formulation layer")).at(-1);
 		assert.ok(s?.req.systemPrompt?.length > 100, "the translate-direction call carries its system prompt too");
 		assert.equal(s.opts.maxTokens, 2048, "translate capped at TRANSLATE_MAX_TOKENS");
-		assert.equal(s.opts.reasoning, "minimal", "translate asks for the lowest level (formulate deliberately asks for none)");
+		assert.equal(s.opts.reasoning, "low", "translate asks for a level the endpoint actually takes (formulate deliberately asks for none)");
 		// The ceilings have to reach pi-ai and not just sit in our own timer: a
 		// non-streaming endpoint that accepts the request and answers slowly is stopped by
 		// the fetch timeout, and ctx.signal is undefined whenever pi is not streaming.

@@ -581,6 +581,19 @@ const FORMULATE_REASONING = "";
 function formulateReasoning(): string {
 	return process.env.PI_TRANSLATOR_FORMULATE_REASONING ?? FORMULATE_REASONING;
 }
+// The level for the TRANSLATE direction (user prompt → working language, and summaries):
+// one call on every non-working-language question, so it is the hot path.
+// "minimal" lived here for a year and never arrived: the shipped translator 400s on it
+// ("Supported types are xhigh (default), medium, and low", measured 2026-12-14), the probe
+// then retried with NO level — and no level on that endpoint means thinking, 7064 reasoning
+// chars and 14.1 s for a 600-char payload against 1.2 s with none. "low" is accepted and
+// answered by both gpustack models (qwen 2.5 s / 238 chars thinking, gemma 15.2 s / 2130),
+// so it asks for a cheap cap instead of one that is guaranteed to be refused. The per-session
+// probe still covers an endpoint that refuses it, and "" sends no level at all.
+export const TRANSLATE_REASONING = "low";
+export function translateReasoning(): string {
+	return process.env.PI_TRANSLATOR_TRANSLATE_REASONING ?? TRANSLATE_REASONING;
+}
 // Output ceiling per call, so the endpoint cannot spend the model row's chat-sized
 // budget on one translation: pi passes Model.maxTokens, and the local gemma row
 // allows 32 000 — eight minutes at the measured 66 tok/s decode, against a 25 s
@@ -646,7 +659,7 @@ async function translateOnce(
 	timedOut: { v: boolean },
 ): Promise<Attempt> {
 	try {
-		const out = await callTranslator(ctx, model, systemPrompt, payload, reasoningUnsupported, timedOut, callCeilingMs(!!guards.header), guards.header ? formulateReasoning() : "minimal", !!guards.header);
+		const out = await callTranslator(ctx, model, systemPrompt, payload, reasoningUnsupported, timedOut, callCeilingMs(!!guards.header), guards.header ? formulateReasoning() : translateReasoning(), !!guards.header);
 		// pi-ai reports an aborted stream as "aborted", not "error" — with a partial
 		// body that would have passed for a finished translation (the truncated-answer
 		// class). "aborted" never retries: it is either our ceiling firing again or pi

@@ -54,11 +54,17 @@ function judgeLang(s) {
 	return bestN >= 2 && bestN > second ? best : null;
 }
 const targetKey = (t) => LANG_ALIAS[String(t ?? "").trim().toLowerCase()] ?? null;
+/** What the reader was owed: the forced/sticky target when the extension had one, and
+ *  otherwise the language of the QUESTION — auto mode has no target in code, and the
+ *  question is what the prompt itself reads to choose the answer language. Without the
+ *  fallback the gate could not judge a single ordinary auto-mode turn (measured 2026-12-14:
+ *  0 of 169 rows judgeable, M7 and M8 both n/a on a corpus that was full of them). */
+const owedKey = (r) => targetKey(r.target) ?? judgeLang(r.q);
 /** A row M7 may judge at all: a nameable FOREIGN target (an English-owed turn keeping
  *  its English is correct output), a working-language draft, enough words to mean
  *  something. Built once so M7 and its denominator can never drift apart. */
 const m7EligibleFor = (working) => (r) => {
-	const t = targetKey(r.target);
+	const t = owedKey(r);
 	return !!t && t !== working && judgeLang(r.in) === working && proseWords(r.in).length >= MIN_DRAFT_WORDS;
 };
 // A two-word draft ("You're welcome!") keeps 100% of its own words by construction and
@@ -112,10 +118,10 @@ export function gate(rows, working = "English") {
 			// must never falsify anything, because the same word-table guess is the failure
 			// mode the extension refuses in the hot path.
 			M8: (() => {
-				const judgeable = delivered.filter((r) => targetKey(r.target) && judgeLang(r.out));
-				return judgeable.length ? judgeable.filter((r) => judgeLang(r.out) !== targetKey(r.target)).length / judgeable.length : null;
+				const judgeable = delivered.filter((r) => owedKey(r) && judgeLang(r.out));
+				return judgeable.length ? judgeable.filter((r) => judgeLang(r.out) !== owedKey(r)).length / judgeable.length : null;
 			})(),
-			m8Base: delivered.filter((r) => targetKey(r.target) && judgeLang(r.out)).length,
+			m8Base: delivered.filter((r) => owedKey(r) && judgeLang(r.out)).length,
 			m7Base: delivered.filter(m7Eligible).length,
 		};
 		const thin = rs.length < MIN_CALLS;
@@ -192,7 +198,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 		console.log(`  M5 median ratio        ${m.M5 === null ? "  —  " : m.M5.toFixed(2)}   ${m.status.M5}   (watch >${THRESH.ratio.watch})`);
 		console.log(`  M6 verbatim copied     ${pct(m.M6).padStart(6)}  ${m.status.M6}   (reported, not judged)`);
 		console.log(`  M7 working-lang copy   ${pct(m.M7).padStart(6)}  ${m.status.M7}   (fail >${THRESH.paraphrase.fail * 100}%, watch >${THRESH.paraphrase.watch * 100}%; owed a foreign target, draft in ${working}, ≥${MIN_DRAFT_WORDS} words — ${m.m7Base} rows judgeable${m.m7Base ? "" : ", none: these rows cannot tell English-owed from German-owed, so this is not a verdict"})`);
-		console.log(`  M8 delivered ≠ target  ${pct(m.M8).padStart(6)}  ${m.status.M8}   (reported, not judged; judged off the text, ${m.m8Base} rows carry a nameable target)`);
+		console.log(`  M8 delivered ≠ target  ${pct(m.M8).padStart(6)}  ${m.status.M8}   (reported, not judged; judged off the text, ${m.m8Base} rows say what was owed)`);
 		if (m.calls < MIN_CALLS) console.log(`  ⚠ under ${MIN_CALLS} calls — shares are reported but not verdicts ("thin")`);
 	}
 	const bad = res.filter((m) => m.falsified);

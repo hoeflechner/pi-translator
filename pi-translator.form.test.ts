@@ -450,6 +450,7 @@ async function main() {
 			assert.equal(r?.message?.content?.[0]?.text, "The watchdog fires because the task blocks longer than its timeout allows.", "target == working is a polish-pin, not a no-op");
 			const row = () => readFileSync(log, "utf-8").trim().split("\n").map((l) => JSON.parse(l)).at(-1);
 			assert.equal(row().target, "English", "the row says what the reader was owed (audit-gate M8)");
+			assert.match(String(row().q), /Watchdog/, "and records the question, so the gate can tell what was owed on turns where no target was ever resolved");
 			// the guard the nulling used to discard: an answer BADGED German is refused when
 			// the reader was owed English
 			reply = { stopReason: "stop", content: [{ type: "text", text: "German\nEin Spinlock wartet durch aktives Pollen der Sperre." }] };

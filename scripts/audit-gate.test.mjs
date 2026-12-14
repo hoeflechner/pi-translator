@@ -75,6 +75,13 @@ assert.ok(badge[0].M8 > 0, "an answer judged German under a forced English targe
 assert.equal(badge[0].status.M8, "info", "and it can never falsify the model decision by itself");
 assert.equal(copier.falsified, false);
 
+// The question is the basis when no target was ever resolved — which is every ordinary
+// auto-mode turn. Without it the gate judged 0 of 169 rows in the 2026-12-14 quote batch,
+// because `target` is null whenever the reader's language is inferred, not forced.
+const autoRow = { verdict: "text", in: EN_DRAFT, out: "The mutex guards shared state and blocks the caller.", lang: "English", shared: 0.72, q: "Warum blockiert ein Mutex den Aufrufer, wenn er ihn schützt?" };
+assert.equal(gate(many(100, autoRow))[0].status.M7, "FALSIFIED", "a German question answered in working-language English that kept the draft's words is judgeable with no target field");
+assert.equal(gate(many(100, { ...autoRow, out: DE_ANSWER, shared: 0.11 }))[0].M7, 0, "the same question answered in German is not a copy");
+assert.equal(gate(many(100, { ...autoRow, q: "Why does a mutex block the caller that already holds it?" }))[0].M7, null, "an English question under an English worker owes nothing — n/a, not a clean 0%");
 // Under the floor the shares print but are not verdicts — thin data must never
 // falsify a model on 5 turns.
 const thin = gate([...many(5, { verdict: "noop" })])[0];

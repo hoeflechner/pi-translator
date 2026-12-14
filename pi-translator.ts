@@ -870,6 +870,12 @@ export default function (pi: ExtensionAPI) {
 						// language off the TEXT rather than off the model's own claim (M8) —
 						// 62 of 318 qwen rows carried a claim nothing could parse.
 						target: guards.targetName ?? null,
+						// Auto mode has no target in code, so `target` alone leaves the gate
+						// unable to tell English-owed from German-owed on every ordinary turn
+						// (measured 2026-12-14: 0 of 169 rows judgeable). The QUESTION is what
+						// the reader actually spoke, and it is what the prompt itself reads to
+						// pick the language — so it is the honest fallback basis.
+						q: typeof guards.question === "string" ? guards.question.slice(0, 400) : null,
 						...(attempt.kind === "text" && attempt.typedDups?.length ? { dup_typed: attempt.typedDups } : {}),
 					}
 				: {}),

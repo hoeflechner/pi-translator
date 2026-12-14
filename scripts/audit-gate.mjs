@@ -28,7 +28,47 @@ const CLASS_A = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=
 // A class-A character in a legitimately CJK answer is not a defect.
 const CJK_LANG = /chinese|cantonese|japanese|korean|mandarin/i;
 
+/* ---------- offline language judgment: MEASUREMENT ONLY, never a guard ----------
+ * The extension refuses to guess a language from a word table in the hot path, and it
+ * is right to: a wrong guess there throws away a good answer. A gate that only reports
+ * a share can afford the heuristic a guard may not. It exists because M7 was reading
+ * the model's own header claim, and 62 of 318 qwen rows carried a claim nothing could
+ * parse (`Deutsch`, `Python`, `None`) — invisible to the guard and to the gate alike. */
+const MARKERS = {
+	english: ["the", "and", "of", "to", "is", "in", "you", "it", "that", "for", "with", "are", "not", "this", "your"],
+	german: ["und", "ist", "der", "die", "das", "nicht", "mit", "auf", "wenn", "sie", "ein", "eine", "für", "werden", "aber"],
+	french: ["le", "les", "et", "des", "une", "pas", "vous", "est", "avec", "pour", "dans", "que"],
+	spanish: ["el", "la", "los", "las", "que", "una", "no", "es", "con", "por", "para", "está"],
+	italian: ["il", "la", "che", "non", "per", "con", "sono", "questo", "come", "ma", "gli", "un"],
+};
+const LANG_ALIAS = { english: "english", englisch: "english", german: "german", deutsch: "german", french: "french", "français": "french", franzoesisch: "french", spanish: "spanish", español: "spanish", spanisch: "spanish", italian: "italian", italiano: "italian", italienisch: "italian" };
+const proseWords = (s) => String(s ?? "").replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]*`/g, " ").replace(/https?:\/\/\S+/g, " ").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+function judgeLang(s) {
+	const words = new Set(proseWords(s));
+	let best = null, bestN = 0, second = 0;
+	for (const [lang, marks] of Object.entries(MARKERS)) {
+		const n = marks.reduce((a, m) => a + (words.has(m) ? 1 : 0), 0);
+		if (n > bestN) { second = bestN; best = lang; bestN = n; } else if (n > second) second = n;
+	}
+	// two hits and a margin: one shared word ("de", "un") must not name a language
+	return bestN >= 2 && bestN > second ? best : null;
+}
+const targetKey = (t) => LANG_ALIAS[String(t ?? "").trim().toLowerCase()] ?? null;
+/** A row M7 may judge at all: a nameable FOREIGN target (an English-owed turn keeping
+ *  its English is correct output), a working-language draft, enough words to mean
+ *  something. Built once so M7 and its denominator can never drift apart. */
+const m7EligibleFor = (working) => (r) => {
+	const t = targetKey(r.target);
+	return !!t && t !== working && judgeLang(r.in) === working && proseWords(r.in).length >= MIN_DRAFT_WORDS;
+};
+// A two-word draft ("You're welcome!") keeps 100% of its own words by construction and
+// would otherwise be M7 evidence from a corpus artifact (measured: 12 of the 89 gemma
+// M7 hits were that one draft). 8 prose words is the floor differsFromSource uses.
+const MIN_DRAFT_WORDS = 8;
+
 export function gate(rows, working = "English") {
+	const w = working.toLowerCase();
+	const m7Eligible = m7EligibleFor(w);
 	const byModel = new Map();
 	for (const r of rows) {
 		if (r.dir !== "reply" || r.mode !== "formulate" || r.verdict === "skip") continue;
@@ -53,14 +93,30 @@ export function gate(rows, working = "English") {
 			// Delivered rows whose target language never got parsed — M1 and M2
 			// silently shrink without this being visible.
 			langNull: delivered.filter((r) => !r.lang).length,
-			// M7, the class no hot-path guard may decide: an auto-mode turn has no target
-			// in code, so a model that "translated" into lightly edited working-language
-			// text cannot be rejected without guessing. Measured, not guessed: the claim
-			// says the working language AND the output kept most of the DRAFT's own words.
-			// Measured 2026-12-11: 0.20 on gemma (thinking off), 0.05 on the shipped model.
-			M7: delivered.length
-				? delivered.filter((r) => (r.lang ?? "").toLowerCase() === working.toLowerCase() && typeof r.shared === "number" && r.shared >= 0.6).length / delivered.length
-				: null,
+			// M7, the class no hot-path guard may decide: the reader was owed a FOREIGN
+			// language and got working-language text back with most of the draft's own words
+			// still in it. Three things must all hold, and the corpus has to be able to say
+			// all three: the target is nameable and foreign (an English-owed turn keeping its
+			// English is correct output, not a defect — the mistake this metric made until
+			// 2026-12-14, which is why "FALSIFIED 14.9% / 31.6%" was never evidence), the draft
+			// is in the working language with enough words to mean something, and the shipped
+			// text judges working-language AND keeps ≥60% of the draft's words. Rows the
+			// judgment cannot reach are neither numerator nor denominator; a corpus that cannot
+			// answer the question reports n/a, not a clean 0%.
+			M7: (() => {
+				const owed = delivered.filter(m7Eligible);
+				return owed.length ? owed.filter((r) => judgeLang(r.out) === w && typeof r.shared === "number" && r.shared >= 0.6).length / owed.length : null;
+			})(),
+			// M8, reported only: the delivered text judged off its own bytes against the
+			// target we owed the reader. It exists for the rows no claim can describe — it
+			// must never falsify anything, because the same word-table guess is the failure
+			// mode the extension refuses in the hot path.
+			M8: (() => {
+				const judgeable = delivered.filter((r) => targetKey(r.target) && judgeLang(r.out));
+				return judgeable.length ? judgeable.filter((r) => judgeLang(r.out) !== targetKey(r.target)).length / judgeable.length : null;
+			})(),
+			m8Base: delivered.filter((r) => targetKey(r.target) && judgeLang(r.out)).length,
+			m7Base: delivered.filter(m7Eligible).length,
 		};
 		const thin = rs.length < MIN_CALLS;
 		m.status = {
@@ -77,6 +133,7 @@ export function gate(rows, working = "English") {
 			// because "did the polisher reword at all" is invisible in ratio.
 			M6: m.M6 === null ? "n/a" : "info",
 			M7: share(m.M7, THRESH.paraphrase, thin),
+			M8: m.M8 === null ? "n/a" : "info",
 		};
 		m.falsified = Object.values(m.status).includes("FALSIFIED");
 		out.push(m);
@@ -134,7 +191,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 		console.log(`  M4 latency p90         ${m.M4 === null ? "  —  " : `${(m.M4 / 1000).toFixed(1)}s`}  ${m.status.M4}   (fail >${THRESH.p90ms.fail / 1000}s)`);
 		console.log(`  M5 median ratio        ${m.M5 === null ? "  —  " : m.M5.toFixed(2)}   ${m.status.M5}   (watch >${THRESH.ratio.watch})`);
 		console.log(`  M6 verbatim copied     ${pct(m.M6).padStart(6)}  ${m.status.M6}   (reported, not judged)`);
-		console.log(`  M7 working-lang copy   ${pct(m.M7).padStart(6)}  ${m.status.M7}   (fail >${THRESH.paraphrase.fail * 100}%, watch >${THRESH.paraphrase.watch * 100}%; --working ${working})`);
+		console.log(`  M7 working-lang copy   ${pct(m.M7).padStart(6)}  ${m.status.M7}   (fail >${THRESH.paraphrase.fail * 100}%, watch >${THRESH.paraphrase.watch * 100}%; owed a foreign target, draft in ${working}, ≥${MIN_DRAFT_WORDS} words — ${m.m7Base} rows judgeable${m.m7Base ? "" : ", none: these rows cannot tell English-owed from German-owed, so this is not a verdict"})`);
+		console.log(`  M8 delivered ≠ target  ${pct(m.M8).padStart(6)}  ${m.status.M8}   (reported, not judged; judged off the text, ${m.m8Base} rows carry a nameable target)`);
 		if (m.calls < MIN_CALLS) console.log(`  ⚠ under ${MIN_CALLS} calls — shares are reported but not verdicts ("thin")`);
 	}
 	const bad = res.filter((m) => m.falsified);

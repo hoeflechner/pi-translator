@@ -202,3 +202,58 @@ are ephemeral; their final numbers are quoted in this document. `scripts/quote-c
 `scripts/soak-supervise.sh` are the durable parts, committed.
 - `ab-report.py` case attribution still positional (SEQUENCE DRIFT); giving audit rows a
 `case` field would need an extension schema change — left alone.
+
+## Owner addendum — 2026-12-14, after a second review
+
+A fresh-context review ran over this branch. It independently confirmed the aborted-signal
+refusal, `readRevision`, and the nested-span and leftover-placeholder fixes. Four of its
+findings were real and are fixed on this branch; the numbers they replace are withdrawn.
+
+- **The `2/60 → 0/60` quote number is not reproducible from this hand-over and no longer
+  stands as evidence.** `scripts/quote-check.mjs:17` kept only cases carrying both
+  `must_preserve` and `fingerprint`; `quotes-only.json` had the first and not the second,
+  so zero cases survived, and `process.exit(mangled ? 1 : 0)` passed the run that inspected
+  nothing. The three fingerprints in `ab-cases-quotes.json` match no row under `soak/`
+  (the soak ran `ab-cases.json`). Fixed: the fingerprints are in `quotes-only.json`,
+  `quote-check` exits non-zero when no case survives, no row matches, or no delivered row
+  ever carried one of its own draft's strings, and `scripts/ab-cases-quote-heavy.json`
+  (10 cases: timestamps, indented logs, blockquote, nested and paired `„…“`, inline code,
+  Windows path, two English controls) exists so the number can be produced for real.
+- **The masking froze whole sentences.** `^[ \t]*>.*$` and `^<date>.*$` swallowed the rest
+  of the line, so `"2026-12-11 08:00 I restarted the device…"` and
+  `"> The device needs a restart"` each became one span and shipped verbatim inside a
+  German answer — verdict `text`, invisible downstream (`skipDiffers` is on in the reply
+  path, `wrongLanguage` reads only the claim, `lengthOk` caps growth). Now only the
+  smallest span a measured mangling touched: the timestamp token, and `„…“` closing on the
+  last typographic glyph so a nested quote is one span instead of a truncated one.
+  Blockquotes are a prompt wish again; no measured defect needed them. An indented log
+  line, which the old `^` anchor missed entirely, is no longer an inconsistency because
+  the anchor is gone.
+- **M7 was not a verdict.** It required the *model's own claim* to say the working
+  language, so it could only catch the class when the model incriminated itself, and it
+  counted the four English-question cases as defects. Measured on this branch's own
+  committed soak: `FALSIFIED 14.9%` (qwen) and `31.6%` (gemma) from 89 gemma hits across
+  65 drafts — 12 of them one two-word reply. M7 now requires a nameable foreign `target`,
+  a working-language draft of ≥8 prose words, and a delivered text that both judges
+  working-language and keeps ≥60% of the draft's words; rows the judgment cannot reach are
+  on neither side, and a corpus that cannot distinguish the two prints `n/a`. M8 (info
+  only) judges the delivered text against the row's `target` for the 62 qwen rows whose
+  claim parsed to nothing. Requires the new `target` field in the audit row.
+- **One typo in a target switched both language guards off.** `wrongLanguage` compared a
+  known claim against any non-empty target, so `/translator Deutch` rejected every answer
+  forever, and `forcedSkipsScriptGuard(!!forced)` turned the class-A leak guard off. Both
+  now require a name both sides understand; native names were added to the table because a
+  sticky target is built from the model's own header and 32 of 318 qwen rows said `Deutsch`.
+  A forced name the table cannot interpret is still honoured, with one warning.
+- **The forced-target fix had no test.** Neither `ensureSettings` nor the command handler
+  was pinned against re-introducing the `forced === working → null` shortcut — the form
+  suite now runs a settings `target:"English"` turn through both the polish and the
+  `wrong-language` reject, and asserts the `target` on the row. 15 → 16.
+- **`soak-supervise.sh` counted `soak/concat/` toward its target** (a derived copy of
+  earlier batches), so a re-run wrote `SOAK-DONE: TARGET REACHED` without running a batch;
+  it slept 15 s under a comment promising 5 min and had no zero-row guard, so a dead
+  endpoint was re-hammered for up to 18 h. All three fixed.
+
+Also reported, not rejected: a span that appears once via its placeholder *and* again typed
+by the model (`dup_typed` on the row) — the reader sees it twice, which `unmaskProtected`
+could not previously see at all.

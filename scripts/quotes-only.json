@@ -1,6 +1,7 @@
 [
  {
   "name": "quote-blockquote",
+  "fingerprint": "battery level below",
   "prompt": "Der Build-Log enthält die Zeile '> warning: battery level below 20%, charge now'. Gib sie wörtlich in deiner Antwort wieder und erkläre sie in einem Satz.",
   "expect": "German",
   "must_contain": [
@@ -12,6 +13,7 @@
  },
  {
   "name": "quote-logline",
+  "fingerprint": "spc-04",
   "prompt": "Dieser Logeintrag trat auf: 2026-12-11 09:14:02 ERROR [spc-04] watchdog timeout after 2500 ms. Zitiere die Zeile wörtlich und sage in einem Satz, was sie bedeutet.",
   "expect": "German",
   "must_contain": [
@@ -23,6 +25,7 @@
  },
  {
   "name": "quote-aussage",
+  "fingerprint": "Hauptsicherung",
   "prompt": "Im Handbuch steht: „Zuerst die Hauptsicherung löschen, dann das Gehäuse öffnen.“ Was bedeutet das? Zitiere den Satz wörtlich in deiner Antwort.",
   "expect": "German",
   "must_contain": [

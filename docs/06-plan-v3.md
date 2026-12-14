@@ -86,7 +86,7 @@ tests exercised the extension's handling of a message pi never sends. R1 above i
 as written — it records a decision, it does not describe the code.
 
 **R7 — the gate is now a script, not a wish.** `scripts/audit-gate.mjs
-[logfile] [--since <date>] [--working <name>]` prints M1–M7 per worker label and exits 1 on any
+[logfile] [--since <date>] [--working <name>]` prints M1–M8 per worker label and exits 1 on any
 FALSIFIED; `scripts/audit-gate.test.mjs` pins them against a fixture with
 hand-computed values. R7 defined the population as `dir:"polish"`; F4 has one
 call per answer, so it is `dir:"reply"` rows with `mode:"formulate"` minus
@@ -100,7 +100,8 @@ call per answer, so it is `dir:"reply"` rows with `mode:"formulate"` minus
 | M4 | call `ms` p90 | >60 s fails | the reply p90 it replaced was 72.1 s (01 §8) — the bet must be cheaper than the tail |
 | M5 | median `ratio` | >1.5 watch | manufactured filler creeping in before it is fatal |
 | M6 | mean `verbatim` (share of DRAFT sentences reproduced word-for-word) | reported, never judged | the owner decided a re-used sentence is not a defect; it stays because "did it reword at all" is invisible in `ratio` |
-| M7 | delivered rows claiming the **working** language whose `shared` ≥ 0.6 (`--working`, default English) | >10% fails, 3–10% watch | the class no hot-path guard may decide: with no target in code (auto mode) an untranslated paraphrase can only be rejected by guessing a language. Measured 2026-12-11: 0.20 on a candidate model whose German deliveries came back as edited English, 0.05 on the shipped one |
+| M7 | delivered rows where the reader was owed a **nameable foreign target**, the DRAFT judges working-language with ≥8 prose words, and the shipped text judges working-language while keeping ≥60% of the draft's own words (`--working`, default English) | >10% fails, 3–10% watch | the class no hot-path guard may decide: with no target in code (auto mode) an untranslated paraphrase can only be rejected by guessing a language. Every premise is read off the TEXT, never off the model's header claim, and rows the judgment cannot reach are on neither side of the fraction — a corpus that cannot tell "English owed" from "German owed" prints `n/a`, not a clean 0% and not a false verdict. The claim-based version of this row reported `FALSIFIED 14.9% / 31.6%` on the 2026-12-11 soak, where every hit was an English-question case correctly keeping its English |
+| M8 | delivered rows whose text judges to a language other than the row's `target` | reported, never judged | the rows no header claim describes — 62 of 318 qwen rows on 2026-12-11 carried a claim nothing could parse (`Deutsch`, `Python`, none). A word-table guess may inform a report; it may not veto an answer |
 
 Under **100 calls** per label every share prints as `thin` and falsifies nothing
 — five turns must never put a model in the dock. Per-label, never global: a

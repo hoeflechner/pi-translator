@@ -82,6 +82,18 @@ const LANG_NAMES: Record<string, string> = { en: "English", de: "German", fr: "F
 // settings block or typing /translator German.
 const TARGET_LOOKUP: Record<string, string> = Object.fromEntries(Object.entries(LANG_NAMES).flatMap(([k, v]) => [[k, v], [v.toLowerCase(), v]]));
 
+/** A claim or a remembered target arrives in whatever language the model felt like:
+ *  "Deutsch" means German as surely as "de" does. Aliases exist ONLY for the five
+ *  named languages — everything else stays free text, which is what keeps the two
+ *  language guards honest about what they may compare. Without this, a sticky target
+ *  made from the claim "Deutsch" un-named itself and switched the guard off: 32 of
+ *  318 qwen rows in the 2026-12-11 soak carried exactly that header. */
+const LANG_ALIASES: Record<string, string> = { deutsch: "German", deutschen: "German", englisch: "English", "französisch": "French", franzoesisch: "French", "français": "French", español: "Spanish", espanol: "Spanish", spanisch: "Spanish", italiano: "Italian", italienisch: "Italian" };
+
+/** Is this a language the name table can name? The two guards that compare languages
+ *  are only sound between names they both understand; anything else is free text. */
+const knownLangName = (s: string) => Object.values(LANG_NAMES).some((n) => n.toLowerCase() === String(s ?? "").toLowerCase());
+
 /* ---------- pure helpers (exported for pi-translator.test.ts) ---------- */
 
 export function proseOnly(text: string): string {
@@ -163,11 +175,17 @@ export function differsFromSource(outText: string, source: string): boolean {
  *  no translator plausibly rewrites, and completeness is asserted on restore. */
 // The `C:\...` branch is not decoration: on a Windows host the absolute paths this
 // agent quotes constantly matched nothing and went to the translator unprotected.
-// The last three branches enforce the quote rule as a GUARD, not a prompt wish:
+// The last two branches enforce the quote rule as a GUARD, not a prompt wish:
 // measured 2026-12-11, both arms silently mangled quoted material despite the rule
 // (qwen changed a quoted log line's date 2026-12-11→2026-02-11 and prefixed "> ";
 // gemma rewrote "Zuerst"→"Zuerz") — 2 defects in 60 quote deliveries.
-const PROTECTED = /```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`|https?:\/\/\S+|[A-Za-z]:[\\/][\w.\-\\/@]{2,}|(?:^|[\s(])~?\/[\w.\-\/@]{2,}(?![\w.-])|^[ \t]*>.*$|^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?.*$|„[^“”„\n]+[“”"]/gm;
+// Each freezes the SMALLEST span that was actually mangled. The whole-line forms they
+// replaced (`^[ \t]*>.*$`, `^<date>.*$`) froze whole sentences: a date-initial or
+// blockquoted English line shipped verbatim inside a German answer, verdict "text",
+// and nothing downstream can catch it (the reply path runs skipDiffers, wrongLanguage
+// reads only the model's claim, lengthOk caps growth not copying). Blockquotes stay a
+// prompt wish: no measured defect needed them, and prose is not content to freeze.
+const PROTECTED = /```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`|https?:\/\/\S+|[A-Za-z]:[\\/][\w.\-\\/@]{2,}|(?:^|[\s(])~?\/[\w.\-\/@]{2,}(?![\w.-])|\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?|„[^“”\n]*(?:[“”][^“”\n]*)*[“”]/gm;
 
 export function maskProtected(text: string): { masked: string; spans: string[] } {
 	const spans: string[] = [];
@@ -189,16 +207,32 @@ export function maskProtected(text: string): { masked: string; spans: string[] }
  *  name the offenders so the caller can tell the model what it broke — a retry with
  *  the same bytes reproduces the same mistake, a retry with the diagnosis is a
  *  different request (owner, 2026-10-24). */
-export function unmaskProtected(text: string, spans: string[]): { ok: boolean; text: string; missing: number[]; dups: number[] } {
+export function unmaskProtected(text: string, spans: string[]): { ok: boolean; text: string; missing: number[]; dups: number[]; typedDups: number[] } {
 	const seen = new Array<number>(spans.length).fill(0);
-	// \u0000 marks the restored regions so retyped() can exclude them from its scan
-	// (\u0000 never occurs in model output; if it did, the regions merely merge).
-	const out = text.replace(/⟦(\d+)⟧/g, (whole, idx) => {
-		const i = Number(idx);
-		if (!Number.isInteger(i) || i < 0 || i >= spans.length) return whole;
+	// Restored text and "the model's own typing" are built in ONE pass. Deriving the
+	// second from the first with \u0000-delimited regions mis-paired on an odd number of
+	// sentinels (a NUL surviving in the draft or the output), which re-exposed a
+	// restored region to the scan — exactly the "count a span as present because
+	// another span's restored text contains it" bug 50a5ff2 closed (review 2026-12-14).
+	let out = "";
+	let typed = "";
+	let at = 0;
+	for (const m of text.matchAll(/⟦(\d+)⟧/g)) {
+		const start = m.index ?? 0;
+		out += text.slice(at, start);
+		typed += text.slice(at, start);
+		at = start + m[0].length;
+		const i = Number(m[1]);
+		if (!Number.isInteger(i) || i < 0 || i >= spans.length) {
+			out += m[0];
+			typed += m[0]; // a fabricated placeholder is the model's own typing → still caught below
+			continue;
+		}
 		seen[i]++;
-		return `\u0000${spans[i]}\u0000`;
-	});
+		out += spans[i]; // restored bytes are never counted as the model's own typing
+	}
+	out += text.slice(at);
+	typed += text.slice(at);
 	// The placeholder's own bytes, or the same content retyped without its markdown or
 	// quotation-mark wrappers (measured 2026-12-11: gemma retyped `> warning: …` as a
 	// bare line, and a „…" span with the proper closing glyph " — content byte-identical,
@@ -209,8 +243,6 @@ export function unmaskProtected(text: string, spans: string[]): { ok: boolean; t
 	// log-line span), and counting a span as present because another span's restored
 	// text happens to contain it would silently accept a dropped quote.
 	const stripWrapper = (s: string) => s.replace(/^`+|`+$/g, "").replace(/^>[ \t]?/, "").replace(/^[\s„“”"']+|[\s„“”"']+$/g, "");
-	// regions of `out` that are NOT a restored placeholder — the model's own typing
-	const typed = out.replace(/\u0000[\s\S]*?\u0000/g, "");
 	const retyped = (i: number) => {
 		if (seen[i] !== 0 || !spans[i]) return false;
 		if (typed.includes(spans[i])) return true;
@@ -221,7 +253,14 @@ export function unmaskProtected(text: string, spans: string[]): { ok: boolean; t
 		return bare.length >= 8 && typed.includes(bare);
 	};
 	const ok = seen.every((n, i) => n === 1 || retyped(i)) && !/⟦\d+⟧/.test(typed); // typed, not out: protected content that LEGITIMATELY contains a ⟦0⟧ (any answer about this extension) restored into out and caused an un-nameable reject loop (review 2026-12-11, m5)
-	return { ok, text: ok ? out.replaceAll("\u0000", "") : text, missing: seen.map((n, i) => (n === 0 && !retyped(i) ? i : -1)).filter((i) => i >= 0), dups: seen.map((n, i) => (n > 1 ? i : -1)).filter((i) => i >= 0) };
+	// A placeholder used exactly once AND the same bytes also typed by the model is not
+	// a loss — the reader sees the span twice. Reported (dups, and `dup_typed` on the
+	// audit row), never rejected: refusing a correct answer over a duplicate is worse
+	// than a repeated log line (review 2026-12-14; base could not produce this, because
+	// the retyped copy used to be the thing that rescued a missing placeholder).
+	const isDup = (n: number, i: number) => n > 1 || (n === 1 && !!spans[i] && typed.includes(spans[i]));
+	const dups = seen.map(isDup).map((d, i) => (d ? i : -1)).filter((i) => i >= 0);
+	return { ok, text: ok ? out : text, missing: seen.map((n, i) => (n === 0 && !retyped(i) ? i : -1)).filter((i) => i >= 0), dups, typedDups: dups.filter((i) => seen[i] === 1) };
 }
 
 /** Spec §3 {append}: general ("*") entries verbatim, per-language labeled. */
@@ -313,7 +352,7 @@ export type LangVerdict = { kind: "working" } | { kind: "lang"; name: string } |
  *  state and log text, never a key into a language database. */
 export function canonicalLangName(raw: string): string {
 	const t = String(raw ?? "").trim();
-	return TARGET_LOOKUP[t.toLowerCase()] ?? t;
+	return TARGET_LOOKUP[t.toLowerCase()] ?? LANG_ALIASES[t.toLowerCase()] ?? t;
 }
 
 /** The script guard's forced-mode relaxation is for FOREIGN targets only — a
@@ -322,7 +361,13 @@ export function canonicalLangName(raw: string): string {
  *  keeps the leak guard on (adversarial review 2026-12-11, MAJOR-2: `!!forced`
  *  let a settings target:English silently ship the class-A CJK leak). */
 export function forcedSkipsScriptGuard(forced: string | null, workingName: string): boolean {
-	return !!forced && canonicalLangName(forced).toLowerCase() !== canonicalLangName(workingName).toLowerCase();
+	if (!forced) return false;
+	// An un-nameable forced value ("Deutch", "Romanian") is not evidence of a foreign
+	// target, so the leak guard stays ON: the relaxation is for a target we can name
+	// and therefore reason about (review 2026-12-14 — `!!forced` let one typo switch
+	// the class-A leak guard off for the rest of the session).
+	if (!knownLangName(canonicalLangName(forced))) return false;
+	return canonicalLangName(forced).toLowerCase() !== canonicalLangName(workingName).toLowerCase();
 }
 
 /** Parse a one-word language answer. Strict on purpose: a chatty answer ("This
@@ -390,8 +435,14 @@ export function sharedWordShare(draft: string, out: string): number {
 export function wrongLanguage(claim: string | null | undefined, target: string | null): boolean {
 	if (!claim || !target) return false;
 	const c = canonicalLangName(claim).toLowerCase();
-	if (!Object.values(LANG_NAMES).some((n) => n.toLowerCase() === c)) return false;
-	return c !== canonicalLangName(target).toLowerCase();
+	if (!knownLangName(c)) return false;
+	// Both sides must name a language we know. A typo'd target (`/translator Deutch`,
+	// or settings "Deutch") is free text, and comparing a known claim against it
+	// rejected EVERY answer forever — the guard that exists to catch one bad class
+	// throwing away every good one (review 2026-12-14).
+	const t = canonicalLangName(target).toLowerCase();
+	if (!knownLangName(t)) return false;
+	return c !== t;
 }
 
 /** True when the DRAFT itself carries non-Latin script — the case scriptGuardOk
@@ -491,7 +542,7 @@ export function replaceText(content: any[], text: string): any[] {
  *  the model returns a language-name line before the answer. */
 type Guards = { question: string; draft: string; spans: string[]; rejectNone: boolean; extraAllowed?: string; skipDiffers?: boolean; skipScript?: boolean; header?: boolean; targetName?: string | null };
 
-type Attempt = { kind: "none" } | { kind: "text"; text: string; lang?: string } | { kind: "error"; why: "transport" | "timeout" | "aborted" } | { kind: "reject"; guard: string; hint?: string; missing?: number[]; dups?: number[]; raw?: string };
+type Attempt = { kind: "none" } | { kind: "text"; text: string; lang?: string; typedDups?: number[] } | { kind: "error"; why: "transport" | "timeout" | "aborted" } | { kind: "reject"; guard: string; hint?: string; missing?: number[]; dups?: number[]; raw?: string };
 
 /** Anything but a usable translation or an explicit NONE. */
 const failed = (a: Attempt) => a.kind === "error" || a.kind === "reject";
@@ -647,13 +698,14 @@ async function translateOnce(
 		// silent when the target is unknown (auto mode, no remembered answer): guessing a
 		// language from a word table is the failure mode this extension refuses.
 		if (guards.header && wrongLanguage(lang, guards.targetName ?? null)) return { kind: "reject", guard: "wrong-language" };
+		const typedDups = restored.typedDups; // reported on the row, never a reject
 		// Terse drafts (prose under ~80 chars) translate disproportionally
 		// longer in inflecting targets; refusing correct output is worse.
 		// A formulation that re-derives wording legitimately lengthens; 4× still
 		// caps invented paragraphs (docs/06 guard matrix — never delete the ceiling).
 		if (proseOnly(guards.draft).length >= 80 && !lengthOk(text, guards.draft, guards.header ? 4 : 2.5)) return { kind: "reject", guard: "length" };
 		if (!guards.skipDiffers && !differsFromSource(text, guards.draft)) return { kind: "reject", guard: "overlap" }; // untranslated/meta output
-		return { kind: "text", text, lang };
+		return { kind: "text", text, lang, ...(typedDups.length ? { typedDups } : {}) };
 	} catch {
 		if (timedOut.v) return { kind: "error", why: "timeout" };
 		// pi's run-abort reaching us through the fetch (undici throws AbortError) is not
@@ -749,10 +801,7 @@ export default function (pi: ExtensionAPI) {
 
 	/** A delivery target is operator free text — "de", "German", "german". Name it
 	 *  the way the prompt needs instead of sending "translate the DRAFT into de". */
-	const targetName = (raw: string) => {
-		const t = String(raw ?? "").trim();
-		return TARGET_LOOKUP[t.toLowerCase()] ?? t;
-	};
+	const targetName = (raw: string) => canonicalLangName(raw);
 
 	// Translator defaults to the agent's own model; an env/settings override
 	// pins a different one (e.g. a clean, larger model behind a weak worker).
@@ -817,6 +866,11 @@ export default function (pi: ExtensionAPI) {
 						// The paraphrase the other numbers cannot see: how many of the output's
 						// own words the DRAFT already had (audit-gate M7).
 						shared: attempt.kind === "text" ? sharedWordShare(guards.draft, attempt.text) : null,
+						// What the reader was owed. The gate needs it to judge the delivered
+						// language off the TEXT rather than off the model's own claim (M8) —
+						// 62 of 318 qwen rows carried a claim nothing could parse.
+						target: guards.targetName ?? null,
+						...(attempt.kind === "text" && attempt.typedDups?.length ? { dup_typed: attempt.typedDups } : {}),
 					}
 				: {}),
 		});
@@ -838,6 +892,14 @@ export default function (pi: ExtensionAPI) {
 			} else if (a !== "status" && raw) {
 				enabled = true;
 				forced = targetName(raw);
+				// A target we cannot name stays allowed — operator free text is the design —
+				// but until proven otherwise it is a typo, and the two guards that compare
+				// names stay off for it. Say that out loud rather than let the operator
+				// conclude forced mode "does nothing" (review 2026-12-14).
+				if (!knownLangName(canonicalLangName(forced))) {
+					notify(ctx, `pi-translator: forcing "${forced}" — not a language I can name, so the language guards stay off`);
+					dbg(`forced target "${forced}" is not a nameable language — wrongLanguage and the script relaxation stay off`);
+				}
 				// NO forced===working nulling here either — it existed only in this
 				// handler and ensureSettings, and ensureSettings' copy was removed
 				// (adversarial review 2026-12-11, MAJOR-1: `/translator English` silently

@@ -68,9 +68,16 @@ Design properties:
 * **Nothing external.** Every formulation is a local LLM call — no cloud
   machine-translation endpoints, ever. The translator model is **the agent's own
   model** unless `model` is set.
-* **Deterministic safety.** Code fences, inline code, paths (POSIX and `C:\…`)
-  and URLs are masked to `⟦n⟧` before the call and verified on restore: every
-  index must appear exactly once. A loss is no longer fatal — `unmaskProtected`
+* **Deterministic safety.** Code fences, inline code, paths (POSIX and `C:\…`),
+  URLs, timestamps (`2026-12-11 09:14:02`) and `„…“` utterances are masked to
+  `⟦n⟧` before the call and verified on restore: every index must appear exactly
+  once — or the span's own bytes must, typed by the model outside another
+  placeholder. Each of those classes is the smallest span a *measured* mangling
+  touched: the whole-line forms an earlier revision masked froze entire
+  sentences, and an English date-initial or blockquoted line then shipped
+  verbatim inside a German answer with verdict `text` and nothing downstream
+  able to see it (2026-12-14 review). Blockquotes are a prompt wish, not a
+  guard. A loss is no longer fatal — `unmaskProtected`
   names the offenders and **one repair attempt** is made with that diagnosis
   attached (`Missing from your answer: ⟦7⟧, ⟦19⟧ …`), bounded to calls that
   finished inside 60 % of the ceiling. Outputs also pass a Unicode-script guard
@@ -79,9 +86,12 @@ Design properties:
   the noop check. Formulate mode also compares the language the model *claims*
   it answered in against the language we owe the reader — a claim that names a
   known language which is not the target is rejected (`wrong-language`). Only
-  when a target is known (forced, or the last delivered answer): with none,
-  judging the claim would mean guessing a language, and unknown names like
-  `Deutsch` or `Python` never reject. The word-overlap/echo guard is **off** in formulate mode —
+  when **both sides** name a language the table understands (`de`, `German`,
+  `Deutsch`, …): with no target, judging the claim would mean guessing a
+  language, and a name the table cannot interpret — `Bayerisch`, `Python`, or a
+  typo like `Deutch` — never rejects. A forced target it cannot name is still
+  honoured, but says so once: `forcing "Deutch" — not a language I can name,
+  so the language guards stay off`. The word-overlap/echo guard is **off** in formulate mode —
   re-derivation rewords by definition, and it has its own protection against the
   failure that guard used to catch (the prompt forbids *describing* the draft,
   which is what the model actually did in the field).

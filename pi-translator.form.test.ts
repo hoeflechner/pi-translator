@@ -423,6 +423,47 @@ async function main() {
 		}
 	});
 
+	await t("a settings target equal to the working language still forces, guards and logs", async () => {
+		// Review 2026-12-14 MAJOR-4: 5d4d2ce/98f96ca removed the `forced === working → null`
+		// neutralisation from BOTH entry points and shipped no test pinning either — and that
+		// nulling was the defect (measured 2026-12-11: "target": "English" delivered 5/5
+		// German answers; /translator English — the same forced, set by command — worked).
+		const root = mkdtempSync("/tmp/pt-forced-");
+		const log = `/tmp/pt-forced-${process.pid}.jsonl`;
+		try { unlinkSync(log); } catch { /* fresh */ }
+		const saved = reply;
+		process.env.PI_TRANSLATOR_LOG = log;
+		try {
+			mkdirSync(join(root, ".pi"), { recursive: true });
+			writeFileSync(join(root, ".pi", "settings.json"), JSON.stringify({ "pi-translator": { target: "English" } }));
+			const fresh: Record<string, (e: any, c: any) => Promise<any>> = {};
+			factory({ on: (ev: string, fn: any) => (fresh[ev] = fn), registerCommand: () => {} });
+			// find() must answer here: a user-level settings.json that pins pi-translator.model
+			// is merged into every load, and a null translator would skip delivery for the
+			// wrong reason on a different machine.
+			const ctx2 = { ...ctx, cwd: root, isProjectTrusted: () => true, modelRegistry: { find: () => ({ provider: "stub", id: "m" }), streamSimple: ctx.modelRegistry.streamSimple } };
+			await fresh.before_agent_start({ prompt: "Warum schlägt der Watchdog im Teststand periodisch aus?", systemPromptOptions: { sections: {} } }, ctx2);
+			reply = { stopReason: "stop", content: [{ type: "text", text: "English\nThe watchdog fires because the task blocks longer than its timeout allows." }] };
+			const before = counts.formulate;
+			const r = await fresh.message_end({ message: { role: "assistant", content: [{ type: "text", text: "The watchdog fires because the task blocks past the timeout." }] } }, ctx2);
+			assert.equal(counts.formulate, before + 1, "the formulation call still happens — the shortcut saved nothing");
+			assert.equal(r?.message?.content?.[0]?.text, "The watchdog fires because the task blocks longer than its timeout allows.", "target == working is a polish-pin, not a no-op");
+			const row = () => readFileSync(log, "utf-8").trim().split("\n").map((l) => JSON.parse(l)).at(-1);
+			assert.equal(row().target, "English", "the row says what the reader was owed (audit-gate M8)");
+			// the guard the nulling used to discard: an answer BADGED German is refused when
+			// the reader was owed English
+			reply = { stopReason: "stop", content: [{ type: "text", text: "German\nEin Spinlock wartet durch aktives Pollen der Sperre." }] };
+			const bad = await fresh.message_end({ message: { role: "assistant", content: [{ type: "text", text: "A spinlock waits by actively polling the lock." }] } }, ctx2);
+			assert.equal(bad, undefined, "a German-badge answer for a forced-English reader is not delivered");
+			assert.equal(row().verdict, "reject");
+			assert.equal(row().reason, "wrong-language", "forced mode means the language guards are on");
+		} finally {
+			reply = saved;
+			delete process.env.PI_TRANSLATOR_LOG;
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
 	console.log(`pi-translator.form.test.ts: ${n} tests passed`);
 }
 main();

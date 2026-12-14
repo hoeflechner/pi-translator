@@ -15,6 +15,14 @@ if (!log || !casesFile) {
 	process.exit(2);
 }
 const cases = JSON.parse(readFileSync(casesFile, "utf8")).filter((c) => c.must_preserve?.length && c.fingerprint);
+if (!cases.length) {
+	// Measured 2026-12-14: `scripts/quotes-only.json` — the file added to prove the
+	// masking works — carried `must_preserve` on all three cases and `fingerprint` on
+	// none, so this filter dropped every one of them, the run printed all zeros and
+	// exited 0. A gate that inspects nothing must not be able to pass.
+	console.log(`quote-check: NO CASE IN ${casesFile} HAS BOTH must_preserve AND fingerprint — nothing was inspected`);
+	process.exit(2);
+}
 const rows = readFileSync(log, "utf8").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
 const calls = rows.filter((r) => r.dir === "reply" && r.mode === "formulate");
 let kept = 0, mangled = 0, absent = 0, notDelivered = 0, rowsMatched = 0;
@@ -36,4 +44,12 @@ for (const c of cases) {
 	}
 }
 console.log(`quote-check ${log.split("/").pop()}: rowsMatched=${rowsMatched} kept=${kept} mangled=${mangled} not-in-draft(worker-miss)=${absent} not-delivered=${notDelivered}`);
+if (!rowsMatched) {
+	console.log("  FAIL: no row matched any case fingerprint — this corpus does not contain the quote cases the check claims to grade");
+	process.exit(1);
+}
+if (!kept && !mangled) {
+	console.log("  FAIL: no delivered row ever carried one of its own draft's must_preserve strings — the quote rule was never measured");
+	process.exit(1);
+}
 process.exit(mangled ? 1 : 0);

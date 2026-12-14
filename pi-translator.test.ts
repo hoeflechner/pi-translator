@@ -167,13 +167,18 @@ t("unmask fails closed when the translator drops or duplicates a placeholder", (
 	assert.equal(unmaskProtected("mach es", spans).ok, false, "placeholder vanished from text entirely");
 });
 
-t("quoted material — blockquote lines, log lines, „…“ utterances — is masked, so it cannot be re-rendered", () => {
+t("quoted material — timestamps and „…“ utterances — is masked, prose lines are not", () => {
 	// 2026-12-11, both arms despite the prompt rule: qwen shipped a quoted log line as
 	// "> 2026-02-11 …" (date mangled 12→02, "> " prefixed), gemma shipped „Zuerz …“.
+	// Only the bytes that were actually mangled get frozen. The whole-line forms this
+	// replaced froze ENTIRE sentences — an English date-initial or blockquoted line then
+	// shipped verbatim inside a German answer and nothing downstream could see it.
 	const src = "> warning: battery level below 20%, charge now\nDer Logeintrag zeigt das Problem:\n2026-12-11 09:14:02 ERROR [spc-04] watchdog timeout after 2500 ms\nDas Handbuch sagt „Zuerst die Hauptsicherung löschen, dann das Gehäuse öffnen.“ klar.\nDanach einfach neu starten.";
 	const { masked, spans } = maskProtected(src);
-	assert.ok(!masked.includes("battery level"), "blockquote line hidden");
-	assert.ok(!masked.includes("09:14:02"), "log line hidden");
+	assert.equal(spans.length, 2, `timestamp token + one utterance (${JSON.stringify(spans)})`);
+	assert.ok(masked.includes("battery level"), "a blockquote line stays translatable — quoting is formatting, not content (no measured defect needed it)");
+	assert.ok(!masked.includes("2026-12-11") && !masked.includes("09:14:02"), "the timestamp that got re-typed is frozen");
+	assert.ok(masked.includes("watchdog timeout"), "the rest of a date-initial line stays renderable (review 2026-12-14 MAJOR-3 — the whole-line branch froze it)");
 	assert.ok(!masked.includes("Hauptsicherung"), "quoted utterance hidden");
 	assert.ok(masked.includes("klar."), "the model's own prose stays renderable");
 	assert.ok(masked.includes("einfach neu starten"), "prose after a closing quote is not swallowed");
@@ -183,15 +188,33 @@ t("quoted material — blockquote lines, log lines, „…“ utterances — is 
 	// a model that types the quoted bytes instead of reusing their placeholder gave
 	// the same answer — refuse only what actually differs (measured 2026-12-11: 20/30
 	// gemma rows were correct output rejected for retyped-from-question spans)
-	assert.ok(unmaskProtected(masked.replace(/⟦2⟧/, "„Zuerst die Hauptsicherung löschen, dann das Gehäuse öffnen.“"), spans).ok, "retyped bytes are the same bytes");
-	assert.ok(unmaskProtected(masked.replace(/⟦0⟧/, "warning: battery level below 20%, charge now"), spans).ok, "retyped without the `> ` wrapper — the material is protected, the markdown is the model's to render");
-	assert.equal(unmaskProtected(masked.replace(/⟦2⟧/, "„Zuerz die Hauptsicherung löschen, dann das Gehäuse öffnen.“"), spans).ok, false, "a corrupted retype stays a reject");
+	assert.ok(unmaskProtected(masked.replace(/⟦1⟧/, "„Zuerst die Hauptsicherung löschen, dann das Gehäuse öffnen.“"), spans).ok, "retyped bytes are the same bytes");
+	assert.ok(unmaskProtected("Hinweis: warning: battery level below 20%, charge now", ["> warning: battery level below 20%, charge now"]).ok, "retyped without the `> ` wrapper — the material is protected, the markdown is the model's to render");
+	assert.equal(unmaskProtected(masked.replace(/⟦1⟧/, "„Zuerz die Hauptsicherung löschen, dann das Gehäuse öffnen.“"), spans).ok, false, "a corrupted retype stays a reject");
+	// nested and unbalanced quote glyphs. The closing class is greedy to the last glyph
+	// on the line, which fixes the truncation a nested quote caused (the tail was left
+	// bare for the translator and no guard watched it) at the price of merging two
+	// utterances on one line into one span — the bytes between them then ship as written.
+	assert.equal(maskProtected("Er sagte „a “b“ c“ und ging.").spans.length, 1, "a nested quote is one span, not a truncated one");
+	assert.ok(!maskProtected("Er sagte „a “b“ c“ und ging.").masked.includes("b“ c“"), "no quote tail is left for the translator");
+	assert.equal(maskProtected("Er sagt „Hallo.“ und dann „Tschüss.“").spans.length, 1, "shortcut: two utterances on one line merge into one span (the prose between them ships as written); split per-utterance if that class is ever measured");
+	assert.deepEqual(maskProtected("„Achtung ohne Schlussglyph").spans, [], "an unbalanced opener stays a prompt wish, not a silent freeze");
 	// spans nest (an inline-code copy of a line contains the bare log-line span) — a
 	// dropped placeholder must not be counted present because another span's restored
 	// text happens to contain its bytes
 	const nestSpans = ["`2026-12-11 09:14:02 ERROR [spc-04] watchdog timeout after 2500 ms`", "2026-12-11 09:14:02 ERROR [spc-04] watchdog timeout after 2500 ms"];
 	assert.deepEqual(unmaskProtected("die Zeile ⟦0⟧ war es", nestSpans).missing, [1], "⟦1⟧ dropped — its bytes live only inside the restored ⟦0⟧, not in the model's own typing");
 	assert.ok(unmaskProtected("die Zeile ⟦0⟧ — 2026-12-11 09:14:02 ERROR [spc-04] watchdog timeout after 2500 ms, zweimal", nestSpans).ok, "typed outside the restored region too — present");
+	// the same class through a NUL in the restored bytes: the \u0000-region scan the
+	// two-pass build replaced mis-paired here and re-exposed the region (review 2026-12-14)
+	assert.deepEqual(unmaskProtected("⟦0⟧", ["pre\u0000post zz", "zz"]).missing, [1], "a NUL inside span 0 must not expose its bytes to the model's-typing scan");
+	// a span used once AND also typed by the model: the reader sees it twice. Reported,
+	// never rejected — base could not see this at all (the typed copy rescued a missing one)
+	{
+		const dup = unmaskProtected("Zeile ⟦0⟧ und doch 2026-12-11 09:14:02 nochmal", ["2026-12-11 09:14:02"]);
+		assert.ok(dup.ok, "a duplicate is not a loss — the answer still ships");
+		assert.deepEqual(dup.typedDups, [0], "and the row says the bytes came twice");
+	}
 	// review 2026-12-11 m5: protected content that LEGITIMATELY contains a placeholder-
 	// looking string (any answer about this extension quotes ⟦0⟧) must not read as a leftover
 	{
@@ -199,9 +222,11 @@ t("quoted material — blockquote lines, log lines, „…“ utterances — is 
 		assert.ok(ph.ok, `restored protected text containing ⟦0⟧ is not a leftover (${JSON.stringify(ph)})`);
 		assert.equal(unmaskProtected("⟦0⟧ und ⟦1⟧ und noch ⟦7⟧", ["`a`", "`b`"]).ok, false, "a fabricated out-of-range placeholder in the model's own typing still rejects");
 	}
-	// review 2026-12-11 MAJOR-2: the forced-mode script relaxation is for foreign targets only
+	// review 2026-12-11 MAJOR-2: the forced-mode script relaxation is for foreign targets we can name
 	assert.equal(forcedSkipsScriptGuard("English", "English"), false, "target==working is a polish-pin — the CJK leak guard stays on");
-	assert.equal(forcedSkipsScriptGuard("Deutsch", "English"), true, "foreign target may legitimately ship a new script");
+	assert.equal(forcedSkipsScriptGuard("German", "English"), true, "a nameable foreign target may legitimately ship a new script");
+	assert.equal(forcedSkipsScriptGuard("Deutsch", "English"), true, "a native name for a foreign target gets the relaxation like any other nameable one");
+	assert.equal(forcedSkipsScriptGuard("Deutch", "English"), false, "a typo is free text — one typo must not switch the leak guard off (review 2026-12-14)");
 	assert.equal(forcedSkipsScriptGuard(null, "English"), false);
 });
 
@@ -367,10 +392,18 @@ t("wrongLanguage rejects only a known claim that is not the target", () => {
 	assert.equal(wrongLanguage("English", "English"), false, "target == working (an English-reading user) is legit, not a defect");
 	assert.equal(wrongLanguage("English", "German"), true, "the silent-English class: we owe German, it says English");
 	assert.equal(wrongLanguage("german", "DE"), false, "case and the two-letter form normalise to the same name");
-	assert.equal(wrongLanguage("Deutsch", "English"), false, "an unknown claim name must not reject — a naming accident is not a defect");
+	assert.equal(wrongLanguage("Bayerisch", "English"), false, "a claim name we cannot interpret must not reject — a naming accident is not a defect");
 	assert.equal(wrongLanguage("Python", "English"), false, "'lang: Python' on a code answer stays deliverable");
 	assert.equal(wrongLanguage("English", null), false, "no target (auto mode) — never guess, never reject");
 	assert.equal(wrongLanguage(null, "German"), false, "a missing header is not evidence");
+	assert.equal(wrongLanguage("English", "Deutch"), false, "an un-nameable target must not reject EVERY answer forever (review 2026-12-14)");
+	// "Deutsch" is not a typo, it is German in German — and a sticky target is built from
+	// the model's own header, so the header's language has to be understood (32/318 rows)
+	assert.equal(canonicalLangName("Deutsch"), "German", "a native name canonicalises");
+	assert.equal(wrongLanguage("Deutsch", "English"), true, "and a claim in its own language is understood, not waved through");
+	assert.equal(wrongLanguage("English", "Deutsch"), true, "a sticky target named in its own language still gets the guard");
+	assert.equal(wrongLanguage("English", "Romanian"), false, "a real language outside the name table stays deliverable");
+	assert.equal(wrongLanguage("Englisch", "German"), true, "a claim named in its own language is understood on the claim side too");
 });
 
 console.log(`pi-translator.test.ts: ${n} tests passed`);

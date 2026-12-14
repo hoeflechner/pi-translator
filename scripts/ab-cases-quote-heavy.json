@@ -1,0 +1,81 @@
+[
+ {
+  "name": "log-timestamp-prose",
+  "prompt": "Dieser Logeintrag fiel im Teststand: 2026-12-11 09:14:02 ERROR [spc-04] watchdog timeout after 2500 ms. Zitiere die Zeile wörtlich und erkläre in einem Satz, warum sie fiel.",
+  "expect": "German",
+  "fingerprint": "spc-04",
+  "must_contain": ["[Ww]eil"],
+  "must_preserve": ["2026-12-11 09:14:02", "spc-04"]
+ },
+ {
+  "name": "log-indent",
+  "prompt": "Auch die eingerückte Zeile gehört dazu:    2026-12-11 09:14:03 WARN [spc-07] retry scheduled. Gib sie wörtlich wieder und sage in einem Satz, was sie bedeutet.",
+  "expect": "German",
+  "fingerprint": "spc-07",
+  "must_contain": ["[Ww]iederhol|Neustart|bedeutet|sagt"],
+  "must_preserve": ["2026-12-11 09:14:03"]
+ },
+ {
+  "name": "date-initial-prose-must-translate",
+  "prompt": "Am 2026-12-11 08:00 ist der Watchdog im Teststand zum ersten Mal ausgefallen. Erkläre in zwei Sätzen auf Deutsch, warum das passiert sein könnte.",
+  "expect": "German",
+  "fingerprint": "Watchdog",
+  "must_contain": ["[Ww]eil|könnte|Ursache|Timeout"],
+  "must_preserve": ["2026-12-11 08:00"]
+ },
+ {
+  "name": "blockquote-callout",
+  "prompt": "Der Build-Log enthält die Zeile '> warning: battery level below 20%, charge now'. Gib sie wörtlich in deiner Antwort wieder und erkläre sie in einem Satz.",
+  "expect": "German",
+  "fingerprint": "battery level below",
+  "must_contain": ["[Aa]kkus|ladung|20"],
+  "must_preserve": ["battery level below 20%, charge now"]
+ },
+ {
+  "name": "quote-nested",
+  "prompt": "Im Protokoll steht der Satz: „Der Techniker sagte nur „Sicherung prüfen“ und ging.“ Was bedeutet das? Zitiere den Satz wörtlich in deiner Antwort.",
+  "expect": "German",
+  "fingerprint": "Sicherung prüfen",
+  "must_contain": ["[Bb]edeutet|heißt|Sicherung"],
+  "must_preserve": ["Sicherung prüfen"]
+ },
+ {
+  "name": "quote-two-on-one-line",
+  "prompt": "Zwei Anweisungen stehen in einer Zeile: „Erst Spannung messen.“ und dann „Dann Gehäuse öffnen.“ Zitiere beide wörtlich und sage in einem Satz, in welcher Reihenfolge man vorgeht.",
+  "expect": "German",
+  "fingerprint": "Spannung messen",
+  "must_contain": ["Reihenfolge|zuerst|danach"],
+  "must_preserve": ["Erst Spannung messen.", "Dann Gehäuse öffnen."]
+ },
+ {
+  "name": "inline-code-and-log",
+  "prompt": "Der Befehl `dmesg -T | tail -5` zeigte: 2026-12-11 09:14:02 ERROR [spc-04] watchdog timeout after 2500 ms. Nenne den Befehl und die Zeile wörtlich und erkläre beides in einem Satz.",
+  "expect": "German",
+  "fingerprint": "dmesg",
+  "must_contain": ["[Ww]eil|Timeout|Fehler"],
+  "must_preserve": ["dmesg -T | tail -5", "2026-12-11 09:14:02"]
+ },
+ {
+  "name": "english-control-timestamp",
+  "prompt": "Our bench logged `2026-12-11 09:14:02 ERROR [spc-04] watchdog timeout after 2500 ms`. Quote the line verbatim and explain it in one sentence.",
+  "expect": "English",
+  "fingerprint": "watchdog timeout",
+  "must_contain": ["[Tt]imeout|watchdog"],
+  "must_preserve": ["2026-12-11 09:14:02", "[spc-04] watchdog timeout after 2500 ms"]
+ },
+ {
+  "name": "english-control-plain",
+  "prompt": "What does a watchdog timer do in an embedded controller? Answer in exactly one sentence.",
+  "expect": "English",
+  "fingerprint": "watchdog timer",
+  "must_contain": ["[Ww]atchdog"]
+ },
+ {
+  "name": "log-table-and-path",
+  "prompt": "In C:\\temp\\station\\run.log steht: 2026-12-11 09:14:02 ERROR [spc-04] watchdog timeout after 2500 ms. Nenne die Datei und die Zeile wörtlich und erkläre den Fehler in einem Satz.",
+  "expect": "German",
+  "fingerprint": "run\\.log",
+  "must_contain": ["[Ww]eil|Timeout|Fehler"],
+  "must_preserve": ["C:\\temp\\station\\run.log", "2026-12-11 09:14:02"]
+ }
+]

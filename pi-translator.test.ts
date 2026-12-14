@@ -109,6 +109,12 @@ t("formulate prompt: re-derive, invent nothing, header, no monologue", () => {
 	const p = buildFormulatePrompt("", null);
 	assert.ok(/Re-derive/i.test(p) && /keep every fact/i.test(p), "re-derivation is asked for; forbidding verbatim sentences was measured (61% vs 31%) and rejected by the owner: copying a sentence is not a defect");
 	assert.ok(/Never describe the DRAFT/i.test(p), "field report: the model wrote 'Der vorliegende Entwurf behandelt keinen…' — meta commentary about the draft, which differsFromSource cannot catch (skipped in formulate mode, R6)");
+	// The same class at its worst: handed a 162-char PREAMBLE as the answer ("Let me get real
+	// numbers first"), the shipped model meta-commented in 6 of 9 deliveries and printed our
+	// own label in 3 ("Der DRAFT enthält keine faktischen Informationen"). After the line
+	// below: 0 of 8 on the identical input.
+	assert.ok(/labels we put on the text/i.test(p), "QUESTION/DRAFT are delimiters, never content, and a draft that announces itself is still rendered");
+	assert.ok(/do not judge it/i.test(p), "the refusal-about-the-draft class has to be refused in the prompt, since no guard can tell it from a free translation");
 	assert.ok(!/written by the agent in English/i.test(p), "the DRAFT shows the model what language it is in; naming it wastes a line (owner)");
 	assert.ok(!/drifted/i.test(p), "same reason");
 	assert.ok(/Add nothing that is not in the DRAFT/i.test(p), "the only defence against manufactured filler (docs/06 R6)");

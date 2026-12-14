@@ -321,6 +321,37 @@ async function main() {
 		}
 	});
 
+	await t("an endpoint refusal says why in the log, instead of just transport", async () => {
+		// Twice on 2026-12-14 a row read `reason:"transport"` and nothing else, and both
+		// times the truth was one field away: one was a 400 ("Unexpected reasoning effort
+		// minimal"), the other an empty completion. Guessing cost a re-run each time.
+		const log = `/tmp/pt-err-${process.pid}.jsonl`;
+		try { unlinkSync(log); } catch { /* fresh */ }
+		const saved = reply;
+		process.env.PI_TRANSLATOR_LOG = log;
+		const realErr = console.error;
+		try {
+			reply = { stopReason: "error", errorMessage: "400: Unexpected reasoning effort minimal", content: [] };
+			console.error = () => {};
+			await handlers.message_end({ message: { role: "assistant", content: [{ type: "text", text: "The mutex guards shared state and blocks the caller until it is free." }] } }, ctx);
+			console.error = realErr;
+			const rows = readFileSync(log, "utf-8").trim().split("\n").map((l) => JSON.parse(l));
+			const row = rows.at(-1);
+			assert.equal(row.verdict, "error");
+			assert.equal(row.reason, "transport");
+			assert.match(String(row.err), /Unexpected reasoning effort/, "the endpoint's own words reach the log");
+			assert.equal(row.stop, null, "no finish reason is claimed for a call that never produced one");
+			reply = { stopReason: "stop", content: [] };
+			await handlers.message_end({ message: { role: "assistant", content: [{ type: "text", text: "The mutex guards shared state and blocks the caller until it is free." }] } }, ctx);
+			const empty = readFileSync(log, "utf-8").trim().split("\n").map((l) => JSON.parse(l)).at(-1);
+			assert.equal(empty.err, "empty completion", "thinking that produced no text is named as such");
+		} finally {
+			console.error = realErr;
+			reply = saved;
+			delete process.env.PI_TRANSLATOR_LOG;
+		}
+	});
+
 	await t("a language claim that is neither the target nor the working language is rejected", async () => {
 		// 2026-12-11 A/B: a candidate model answered four of ten German deliveries with
 		// lightly edited English, every one of them claiming lang "English" and shipping
@@ -450,6 +481,7 @@ async function main() {
 			assert.equal(r?.message?.content?.[0]?.text, "The watchdog fires because the task blocks longer than its timeout allows.", "target == working is a polish-pin, not a no-op");
 			const row = () => readFileSync(log, "utf-8").trim().split("\n").map((l) => JSON.parse(l)).at(-1);
 			assert.equal(row().target, "English", "the row says what the reader was owed (audit-gate M8)");
+			assert.equal(row().stop, "stop", "and how the call finished — without it a truncated answer and a slow one look identical in the log");
 			assert.match(String(row().q), /Watchdog/, "and records the question, so the gate can tell what was owed on turns where no target was ever resolved");
 			// the guard the nulling used to discard: an answer BADGED German is refused when
 			// the reader was owed English

@@ -338,6 +338,7 @@ ${lang}
 - The DRAFT is often telegraphic — fragments and half-sentences the agent saved for its own context. Render them as complete, natural sentences: supply the grammar the fragments dropped (verbs, articles, connectives). Grammar only; a fact the DRAFT does not state does not exist. Lists stay lists, but each item reads as a sentence. A one-line answer stays one line.
 - First line: the name of the language you answered in, in English (e.g. German). Second line onwards: the answer.
 - Material the DRAFT presents as someone else's words — a blockquote, a log or error line, a quoted utterance — is content to reproduce, not to render: keep it byte-identical, its own language included. Your own prose is yours to write.
+- The words QUESTION and DRAFT are labels we put on the text, never part of it: never repeat them in the answer, and never tell the reader the DRAFT is empty, unclear or lacks information. A DRAFT that only announces what it is about to do is still the answer to render — render it, do not judge it. (Measured 2026-12-14: handed a 162-char preamble as the answer, the shipped model produced "Der DRAFT enthält keine faktischen Informationen" in 7 of 10 runs, naming our own label in the reader's text.)
 - Nothing else: no comments about translating, no copy of the source, and never answer the QUESTION yourself.
 Preserve markdown structure exactly; code fences, inline code, paths, commands and URLs byte-identical.
 ${PLACEHOLDER_RULE}
@@ -542,7 +543,7 @@ export function replaceText(content: any[], text: string): any[] {
  *  the model returns a language-name line before the answer. */
 type Guards = { question: string; draft: string; spans: string[]; rejectNone: boolean; extraAllowed?: string; skipDiffers?: boolean; skipScript?: boolean; header?: boolean; targetName?: string | null };
 
-type Attempt = { kind: "none" } | { kind: "text"; text: string; lang?: string; typedDups?: number[] } | { kind: "error"; why: "transport" | "timeout" | "aborted" } | { kind: "reject"; guard: string; hint?: string; missing?: number[]; dups?: number[]; raw?: string };
+type Attempt = { kind: "none" } | { kind: "text"; text: string; lang?: string; typedDups?: number[]; stop?: string } | { kind: "error"; why: "transport" | "timeout" | "aborted"; msg?: string } | { kind: "reject"; guard: string; hint?: string; missing?: number[]; dups?: number[]; raw?: string };
 
 /** Anything but a usable translation or an explicit NONE. */
 const failed = (a: Attempt) => a.kind === "error" || a.kind === "reject";
@@ -651,14 +652,21 @@ async function translateOnce(
 		// class). "aborted" never retries: it is either our ceiling firing again or pi
 		// tearing the run down, and a second call doubles what the user is waiting for.
 		if (out.stopReason === "error" || out.stopReason === "aborted")
-			return { kind: "error", why: timedOut.v ? "timeout" : out.stopReason === "aborted" ? "aborted" : "transport" };
+			return {
+				kind: "error",
+				why: timedOut.v ? "timeout" : out.stopReason === "aborted" ? "aborted" : "transport",
+				// What the endpoint actually said. `reason:"transport"` alone sent us guessing
+				// twice on 2026-12-14 — once for a 400 ("Unexpected reasoning effort minimal")
+				// and once for an empty completion — and both were answerable from one field.
+				...(out.errorMessage ? { msg: String(out.errorMessage).slice(0, 200) } : {}),
+			};
 		const raw = (out.content as any[])
 			.filter((b) => b.type === "text")
 			.map((b) => b.text)
 			.join("")
 			.trim();
 		// Same class: an abort often yields stopReason "stop" with empty content.
-		if (!raw) return { kind: "error", why: timedOut.v ? "timeout" : "transport" };
+		if (!raw) return { kind: "error", why: timedOut.v ? "timeout" : "transport", msg: "empty completion" };
 		// exact match only: pseudo-NONE answers are translation attempts
 		// (spec §2), never passthrough.
 		if (!guards.rejectNone && raw === "NONE") return { kind: "none" };
@@ -705,7 +713,7 @@ async function translateOnce(
 		// caps invented paragraphs (docs/06 guard matrix — never delete the ceiling).
 		if (proseOnly(guards.draft).length >= 80 && !lengthOk(text, guards.draft, guards.header ? 4 : 2.5)) return { kind: "reject", guard: "length" };
 		if (!guards.skipDiffers && !differsFromSource(text, guards.draft)) return { kind: "reject", guard: "overlap" }; // untranslated/meta output
-		return { kind: "text", text, lang, ...(typedDups.length ? { typedDups } : {}) };
+		return { kind: "text", text, lang, stop: out.stopReason, ...(typedDups.length ? { typedDups } : {}) };
 	} catch {
 		if (timedOut.v) return { kind: "error", why: "timeout" };
 		// pi's run-abort reaching us through the fetch (undici throws AbortError) is not
@@ -853,6 +861,12 @@ export default function (pi: ExtensionAPI) {
 			...(attempt.kind === "reject" && attempt.guard === "placeholders" ? { placeholders_missing: attempt.missing, placeholders_dups: attempt.dups, rejected_raw: attempt.raw } : {}),
 			in: source,
 			out: attempt.kind === "text" ? attempt.text : undefined,
+			// The finish reason, because without it the log cannot answer the first question
+			// anyone asks about a bad delivery: cut off by the output cap ("length") or just
+			// slow ("stop" with a big ms)? Asked 2026-12-14 about a fabricated one-line answer,
+			// it could only be answered by re-running the case with a stopwatch.
+			stop: attempt.kind === "text" ? attempt.stop ?? null : null,
+			err: attempt.kind === "error" ? attempt.msg ?? null : null,
 			// Formulate-mode metrics the falsification gate needs and nothing else
 			// writes: which language shipped, how much it grew, whether class-A came
 			// in with the draft (docs/06 R4/R7).

@@ -364,7 +364,7 @@ t("the 5-minute ceiling belongs to formulate mode only", () => {
 	delete process.env.PI_TRANSLATOR_CALL_TIMEOUT_MS;
 	try {
 		assert.equal(callCeilingMs(true), 300_000, "formulate: five minutes — the model retypes the whole answer");
-		assert.equal(callCeilingMs(false), 25_000, "forms and summaries keep 25 s: a short payload that hangs is a hang");
+		assert.equal(callCeilingMs(false), 180_000, "summaries get 3 min: the real compaction summary is 20 342 chars and needs 119 s complete at reasoning low");
 		process.env.PI_TRANSLATOR_CALL_TIMEOUT_MS = "40";
 		assert.equal(callCeilingMs(true), 40, "the test seam wins over both");
 		assert.equal(callCeilingMs(false), 40);

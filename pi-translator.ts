@@ -548,17 +548,21 @@ type Attempt = { kind: "none" } | { kind: "text"; text: string; lang?: string; t
 /** Anything but a usable translation or an explicit NONE. */
 const failed = (a: Attempt) => a.kind === "error" || a.kind === "reject";
 
-// Hard ceiling on one translator call. ctx.signal is pi's run-abort signal and is
-// undefined whenever the agent is not streaming, so without this a hanging
-// endpoint stalled the turn forever with nothing said at all.
-const CALL_TIMEOUT_MS = 25000;
-// Formulate mode gets five minutes (owner request, 2026-10-24: "mach einfach mal
-// das timeout 5min und wir sehen was rauskommt"). It is not a translation any
+// Hard ceiling on one translator call (the summary direction — since F4 nothing else
+// uses it). ctx.signal is pi's run-abort signal and is undefined whenever the agent is
+// not streaming, so without this a hanging endpoint stalled the turn forever with nothing
+// said at all. 25 s was the value while the only payload was a short prompt translation;
+// the real payloads are compaction summaries, and measured 2026-12-15 the real one is
+// 20 342 chars, which gemma at reasoning `low` answers in 52-76 s truncated and 119 s
+// complete. The ceiling killed it every time, so the summary simply never arrived.
+// Three minutes bounds a hang without pretending a two-minute job is one.
+const CALL_TIMEOUT_MS = 180000;
+// The 3 min ceiling STAYS bounded (owner decision 2026-12-15: keep reasoning `low`,
+// lengthen the timeout instead of downgrading the level). Formulate gets five minutes
+// (owner request, 2026-10-24: "mach einfach mal das timeout 5min und wir sehen was
+// rauskommt"). It is not a translation any
 // more — the model retypes the whole answer, and measured worker speed is ~11 s
 // per 1000 output characters, so a 3k-char answer legitimately needs 30-60 s.
-// The 25 s ceiling STAYS for summaries: short payloads where a hang is a hang,
-// and a five-minute freeze before a compaction summary lands would be a worse
-// bug than the one this raises.
 const FORMULATE_TIMEOUT_MS = 300000;
 // Thinking level for the formulation call. EMPTY = send no level at all and let
 // the endpoint use its own default (owner decision 2026-11-01: "setze es garnicht,
@@ -596,11 +600,13 @@ export function translateReasoning(): string {
 }
 // Output ceiling per call, so the endpoint cannot spend the model row's chat-sized
 // budget on one translation: pi passes Model.maxTokens, and the local gemma row
-// allows 32 000 — eight minutes at the measured 66 tok/s decode, against a 25 s
-// call ceiling (~1.6k tokens reachable) and a 5 min formulate ceiling (~11 s per
-// 1000 chars measured ⇒ ~7k).  Both caps sit above what the call can finish in
-// its own timeout, so they only ever stop a runaway, never truncate an answer.
-const TRANSLATE_MAX_TOKENS = 2048;
+// allows 32 000 — eight minutes at the measured 66 tok/s decode, against a 3 min
+// call ceiling. The translate cap was 2048 on the theory that no translation can
+// need more; that was true while the only payload was a prompt, and false for the one
+// caller that is left. Measured 2026-12-15 on the real 20 342-char compaction summary:
+// 2048 → 5 954 chars back (29 %, finish=length), 8192 → 19 981 chars, complete. Same
+// size as formulate now; the guard below catches a call that still comes back short.
+const TRANSLATE_MAX_TOKENS = 8192;
 const FORMULATE_MAX_TOKENS = 8192;
 /** Read per call, not at module load: lets a test drive the timeout path
  *  without waiting for the real ceiling. */
@@ -725,6 +731,13 @@ async function translateOnce(
 		// A formulation that re-derives wording legitimately lengthens; 4× still
 		// caps invented paragraphs (docs/06 guard matrix — never delete the ceiling).
 		if (proseOnly(guards.draft).length >= 80 && !lengthOk(text, guards.draft, guards.header ? 4 : 2.5)) return { kind: "reject", guard: "length" };
+		// A summary must come back whole. This direction rewrites a document into the
+		// working language, so losing half of it is never a translation — measured: 5 954
+		// of 20 342 chars at the old 2048-token cap, which the raised ceiling would now
+		// have delivered into the model's context instead of failing harmlessly. Rejecting
+		// keeps the source summary as it is, which is the lossless side of the trade.
+		if (!guards.header && proseOnly(guards.draft).length >= 80 && proseOnly(text).length < proseOnly(guards.draft).length * 0.5)
+			return { kind: "reject", guard: "truncated" };
 		if (!guards.skipDiffers && !differsFromSource(text, guards.draft)) return { kind: "reject", guard: "overlap" }; // untranslated/meta output
 		return { kind: "text", text, lang, stop: out.stopReason, ...(typedDups.length ? { typedDups } : {}) };
 	} catch {

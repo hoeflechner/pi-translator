@@ -27,6 +27,14 @@ const t = async (name: string, fn: () => Promise<void>) => {
 const USER_TEXT = "Soll das Depot Dividenden buchen? Bring es als Formular.";
 
 async function main() {
+	// Hermetic: loadSettings always reads ~/.pi/agent/settings.json as its base, so an
+	// unguarded suite runs against whoever's machine it is on. Measured 2026-12-15: the
+	// owner set pi-translator.model for a live test, registry.find() came back null, and
+	// every delivery test silently made no call at all; the same inheritance had written 28
+	// "stub/m" rows into the developer's PRODUCTION audit log. Pin both knobs here.
+	process.env.PI_TRANSLATOR_MODEL = "stub/m";
+	process.env.PI_TRANSLATOR_LOG = `/tmp/pt-formtest-${process.pid}.jsonl`;
+	const SUITE_LOG = process.env.PI_TRANSLATOR_LOG;
 	const handlers: Record<string, (e: any, c: any) => Promise<any>> = {};
 	const pi: any = { on: (ev: string, fn: any) => (handlers[ev] = fn), registerCommand: () => {} };
 	factory(pi);
@@ -40,6 +48,7 @@ async function main() {
 	const DE_REPLY = { stopReason: "stop", content: [{ type: "text", text: "German\nKurz gesagt: Das Depot soll Dividenden verbuchen." }] };
 	let reply: any = DE_REPLY; // formulate-branch answer, per test
 	const EN_PROMPT = { stopReason: "stop", content: [{ type: "text", text: "Should the depot app book dividends in the future?" }] };
+	let promptReply: any = null; // translate-direction answer, when a test wants its own
 	const ctx: any = {
 		cwd: "/tmp/pt-formtest", // no settings file → block-free, quiet
 		hasUI: false,
@@ -47,14 +56,14 @@ async function main() {
 		signal: undefined,
 		model: { provider: "stub", id: "m" },
 		modelRegistry: {
-			find: () => null,
+			find: (p: string, id: string) => (p === "stub" && id === "m" ? { provider: p, id } : null),
 			streamSimple: (_m: any, req: any, opts?: any) => ({
 				result: async () => {
 					const payload = req.messages[0].content as string;
 					wire.push({ req, opts });
 					if (String(req.systemPrompt).includes("final formulation layer")) { counts.formulate++; seenOpts.push(opts); return reply; }
 					calls.push(payload.slice(0, 30));
-					if (payload.startsWith("USER REQUEST:")) { counts.prompt++; return EN_PROMPT; }
+					if (payload.startsWith("USER REQUEST:")) { counts.prompt++; return promptReply ?? EN_PROMPT; }
 					if (payload.includes("\nDRAFT:")) { counts.reply++; return reply; }
 					return { stopReason: "error", content: [] };
 				},
@@ -104,7 +113,7 @@ async function main() {
 			assert.match(String(noop.rev), /^[0-9a-f]{7}$/, "every row names the build that wrote it — which code a session runs was unanswerable all day");
 		} finally {
 			reply = savedReply;
-			delete process.env.PI_TRANSLATOR_LOG;
+			process.env.PI_TRANSLATOR_LOG = SUITE_LOG;
 		}
 	});
 
@@ -124,7 +133,7 @@ async function main() {
 			assert.ok(skip, "the skip is visible in the audit log (R4)");
 			assert.equal(skip.reason, "no-language-evidence");
 		} finally {
-			delete process.env.PI_TRANSLATOR_LOG;
+			process.env.PI_TRANSLATOR_LOG = SUITE_LOG;
 		}
 	});
 
@@ -224,7 +233,7 @@ async function main() {
 			reply = saved;
 		} finally {
 			reply = saved;
-			delete process.env.PI_TRANSLATOR_LOG;
+			process.env.PI_TRANSLATOR_LOG = SUITE_LOG;
 		}
 	});
 
@@ -272,6 +281,20 @@ async function main() {
 		assert.equal(counts.prompt, before, "cached by text digest — not re-translated per request");
 	});
 
+	await t("a summary that comes back shrunken is refused, not delivered", async () => {
+		// 2026-12-15: raising the ceiling let the summary call finish — and at the old
+		// 2048-token cap it finished with 5 954 of 20 342 characters. That text would have
+		// replaced the model's own context: a compaction summary that quietly lost 70 % of
+		// the session. Rewriting into the working language loses no half of a document, so
+		// a shrink this large is a cut-off and the source stays.
+		const long = "Der Nutzer wollte eine Depot-App, die Dividenden verbucht, mit CSV-Import, Monatsreport und Bankanbindung, und dazu Tests für alle Buchungsarten.";
+		const saved = promptReply;
+		promptReply = { stopReason: "stop", content: [{ type: "text", text: "The user wanted a depot app." }] };
+		const r = await handlers.context({ messages: [{ role: "compactionSummary", summary: long, tokensBefore: 1, timestamp: 1 }] }, ctx);
+		promptReply = saved;
+		assert.ok(!r || r.messages?.[0]?.summary === long, "a third of a document is not a translation — the model keeps the summary it had");
+	});
+
 	await t("every call leaves with a system prompt and an output cap on the wire", async () => {
 		// Measured 2026-12-11: a harness that imported pi-ai's INNER module
 		// (dist/api/openai-completions.js) dropped context.systemPrompt silently — no
@@ -285,12 +308,12 @@ async function main() {
 		assert.equal(f.opts.maxTokens, 8192, "formulate capped at FORMULATE_MAX_TOKENS — pi would otherwise pass the model row's 32k");
 		const s = wire.filter((w) => !String(w.req.systemPrompt).includes("final formulation layer")).at(-1);
 		assert.ok(s?.req.systemPrompt?.length > 100, "the translate-direction call carries its system prompt too");
-		assert.equal(s.opts.maxTokens, 2048, "translate capped at TRANSLATE_MAX_TOKENS");
+		assert.equal(s.opts.maxTokens, 8192, "translate capped at TRANSLATE_MAX_TOKENS — its payload is a compaction summary, and 2048 truncated a real 20 342-char one to 5 954");
 		assert.equal(s.opts.reasoning, "low", "translate asks for a level the endpoint actually takes (formulate deliberately asks for none)");
 		// The ceilings have to reach pi-ai and not just sit in our own timer: a
 		// non-streaming endpoint that accepts the request and answers slowly is stopped by
 		// the fetch timeout, and ctx.signal is undefined whenever pi is not streaming.
-		assert.equal(s.opts.timeoutMs, 25000, "translate sends the 25 s ceiling as timeoutMs");
+		assert.equal(s.opts.timeoutMs, 180000, "translate sends the 3 min ceiling as timeoutMs (the real summary took 119 s complete at reasoning low)");
 		assert.equal(f.opts.timeoutMs, 300000, "formulate sends its 5 min ceiling as timeoutMs");
 	});
 
@@ -317,7 +340,7 @@ async function main() {
 		} finally {
 			console.error = realErr;
 			reply = saved;
-			delete process.env.PI_TRANSLATOR_LOG;
+			process.env.PI_TRANSLATOR_LOG = SUITE_LOG;
 		}
 	});
 
@@ -348,7 +371,7 @@ async function main() {
 		} finally {
 			console.error = realErr;
 			reply = saved;
-			delete process.env.PI_TRANSLATOR_LOG;
+			process.env.PI_TRANSLATOR_LOG = SUITE_LOG;
 		}
 	});
 
@@ -381,7 +404,7 @@ async function main() {
 			assert.equal(row.reason, "wrong-language", "and the row says which guard bit");
 		} finally {
 			reply = saved;
-			delete process.env.PI_TRANSLATOR_LOG;
+			process.env.PI_TRANSLATOR_LOG = SUITE_LOG;
 		}
 	}, 30_000);
 
@@ -450,7 +473,7 @@ async function main() {
 		} finally {
 			ctx.signal = savedSignal;
 			reply = saved;
-			delete process.env.PI_TRANSLATOR_LOG;
+			process.env.PI_TRANSLATOR_LOG = SUITE_LOG;
 		}
 	});
 
@@ -492,7 +515,7 @@ async function main() {
 			assert.equal(row().reason, "wrong-language", "forced mode means the language guards are on");
 		} finally {
 			reply = saved;
-			delete process.env.PI_TRANSLATOR_LOG;
+			process.env.PI_TRANSLATOR_LOG = SUITE_LOG;
 			rmSync(root, { recursive: true, force: true });
 		}
 	});
